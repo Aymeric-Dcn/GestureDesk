@@ -1,0 +1,178 @@
+"""Logic tests (no webcam, no models): python -m pytest tests"""
+import numpy as np
+
+from gesturedesk.filters import OneEuro2D
+from gesturedesk.hand import CursorController, GestureEngine, HandFrame, ModeTracker
+from gesturedesk.wearables import KnnClassifier, Presence, StableState
+
+
+def make_hand(index=True, middle=False, ring=False, pinky=False, thumb_down=False,
+              dx=0.0, dy=0.0, gesture="None", score=0.9):
+    """Synthetic hand (640x480 image, normalized coordinates)."""
+    pts = [(0.0, 0.0, 0.0)] * 21
+    wrist = (0.5, 0.8)
+    pts[0] = (wrist[0] + dx, wrist[1] + dy, 0.0)
+    xs = {"index": 0.44, "middle": 0.49, "ring": 0.54, "pinky": 0.59}
+    base = {"index": 5, "middle": 9, "ring": 13, "pinky": 17}
+    state = {"index": index, "middle": middle, "ring": ring, "pinky": pinky}
+    for f, b in base.items():
+        x, mcp_y = xs[f], 0.62
+        pts[b] = (x + dx, mcp_y + dy, 0)
+        if state[f]:
+            pts[b + 1] = (x + dx, mcp_y - 0.06 + dy, 0)
+            pts[b + 2] = (x + dx, mcp_y - 0.11 + dy, 0)
+            pts[b + 3] = (x + dx, mcp_y - 0.16 + dy, 0)
+        else:
+            pts[b + 1] = (x + dx, mcp_y - 0.05 + dy, 0)
+            pts[b + 2] = (x + dx, mcp_y - 0.02 + dy, 0)
+            pts[b + 3] = (x + dx, mcp_y + 0.02 + dy, 0)
+    # thumb: raised (finger gun) or lowered against the index (trigger)
+    pts[1] = (0.45 + dx, 0.75 + dy, 0)
+    pts[2] = (0.41 + dx, 0.70 + dy, 0)
+    pts[3] = (0.39 + dx, 0.64 + dy, 0) if not thumb_down else (0.42 + dx, 0.62 + dy, 0)
+    pts[4] = (0.36 + dx, 0.55 + dy, 0) if not thumb_down else (0.435 + dx, 0.585 + dy, 0)
+    return HandFrame(pts, "Right", gesture, score, 640, 480)
+
+
+class FakeMouse:
+    def __init__(self):
+        self.log, self.pos = [], None
+
+    def move(self, x, y):
+        self.pos = (x, y)
+
+    def press(self, b):
+        self.log.append(("press", b, self.pos))
+
+    def release(self, b):
+        self.log.append(("release", b, self.pos))
+
+    def scroll(self, n):
+        self.log.append(("scroll", n))
+
+
+def test_modes():
+    assert make_hand().raw_mode() == "cursor"
+    assert make_hand(middle=True).raw_mode() == "scroll"
+    assert make_hand(index=True, middle=True, ring=True, pinky=True).raw_mode() == "none"
+    assert make_hand(index=False).raw_mode() == "none"
+
+
+def test_trigger_values():
+    up, down = make_hand().trigger, make_hand(thumb_down=True).trigger
+    assert up > 0.55 > 0.38 > down, (up, down)
+
+
+def test_mode_tracker_debounce():
+    m = ModeTracker(frames=3)
+    assert [m.update(x) for x in ["cursor", "none", "cursor", "cursor", "cursor"]][-1] == "cursor"
+    assert m.update("none") == "cursor"
+
+
+def test_click_and_drag():
+    mouse = FakeMouse()
+    c = CursorController(mouse, 1920, 1080)
+    t = 0.0
+    for _ in range(5):
+        c.update(make_hand(), "cursor", t)
+        t += 0.033
+    pos_before = mouse.pos
+    c.update(make_hand(thumb_down=True, dx=0.01), "cursor", t)   # press (the hand moves a little)
+    assert mouse.log[-1][:2] == ("press", "left")
+    assert mouse.log[-1][2] == pos_before          # click where we were aiming, not shifted
+    t += 0.1
+    c.update(make_hand(thumb_down=True, dx=0.01), "cursor", t)
+    assert mouse.pos == pos_before                 # cursor frozen during the click
+    t += 0.4
+    c.update(make_hand(thumb_down=True, dx=0.05), "cursor", t)
+    assert mouse.pos != pos_before                 # held -> drag and drop
+    c.update(make_hand(dx=0.05), "cursor", t + 0.03)
+    assert mouse.log[-1][:2] == ("release", "left")
+
+
+def test_cursor_mapping_covers_screen():
+    mouse = FakeMouse()
+    c = CursorController(mouse, 1920, 1080, region=(0.2, 0.15, 0.8, 0.75))
+    c.update(make_hand(dx=-0.4, dy=-0.4), "cursor", 0)
+    assert mouse.pos == (0, 0)
+    c.release_all()
+    c.update(make_hand(dx=0.5, dy=0.5), "cursor", 1)
+    assert mouse.pos == (1919, 1079)
+
+
+def test_scroll_and_right_click():
+    mouse = FakeMouse()
+    c = CursorController(mouse, 1920, 1080, scroll_gain=25)
+    for i in range(10):
+        c.update(make_hand(middle=True, dy=-0.02 * i), "scroll", i * 0.03)   # hand moving up
+    ticks = sum(e[1] for e in mouse.log if e[0] == "scroll")
+    assert ticks >= 3
+    c.update(make_hand(middle=True, thumb_down=True), "scroll", 1.0)
+    assert mouse.log[-1][:2] == ("press", "right")
+
+
+def test_hold_and_repeat():
+    cfg = {"Thumb_Up": {"hold": 0.4, "repeat": 0.1}, "Open_Palm": {"hold": 0.6}}
+    g = GestureEngine(cfg)
+    h = make_hand(index=False, gesture="Thumb_Up")
+    fired = [t for t in np.arange(0, 1.0, 0.033) if g.update(h, t)]
+    assert fired[0] >= 0.4 and 5 <= len(fired) <= 7
+
+
+def test_pointer_gestures_never_shortcuts():
+    g = GestureEngine({"Pointing_Up": {"hold": 0.1}})
+    h = make_hand(gesture="Pointing_Up")
+    assert not any(g.update(h, t) for t in np.arange(0, 1, 0.03))
+
+
+def test_swipe():
+    g = GestureEngine({"Open_Palm": {"hold": 0.6}, "swipe_right": {}})
+    evs = []
+    for i in range(10):
+        h = make_hand(index=True, middle=True, ring=True, pinky=True, gesture="Open_Palm", dx=0.04 * i)
+        evs += g.update(h, i * 0.033)
+    assert evs == ["swipe_right"]
+
+
+def test_knn_and_stable_state():
+    rng = np.random.default_rng(0)
+    centers = {l: rng.normal(size=64) for l in ("none", "headset", "airpods")}
+    knn = KnnClassifier(k=5)
+    for l, c in centers.items():
+        for _ in range(20):
+            v = c + 0.3 * rng.normal(size=64)
+            knn.add((v / np.linalg.norm(v)).astype(np.float32), l)
+    q = centers["airpods"] + 0.3 * rng.normal(size=64)
+    lab, conf = knn.predict((q / np.linalg.norm(q)).astype(np.float32))
+    assert lab == "airpods" and conf > 0.6
+
+    s = StableState(confirm=2.0, min_conf=0.6)
+    assert s.update("headset", 0.9, 0) is None
+    assert s.update("headset", 0.9, 1.0) is None
+    assert s.update("headset", 0.9, 2.1) == "headset"
+    assert s.update("none", 0.9, 2.5) is None and s.update("headset", 0.9, 3) is None  # flicker ignored
+    assert s.state == "headset"
+
+
+def test_knn_roundtrip(tmp_path):
+    k = KnnClassifier()
+    k.add(np.ones(4, np.float32) / 2, "a")
+    k.add(-np.ones(4, np.float32) / 2, "b")
+    k.save(tmp_path / "s.npz")
+    k2 = KnnClassifier.load(tmp_path / "s.npz")
+    assert k2.y == ["a", "b"] and k2.ready
+
+
+def test_presence():
+    p = Presence(away_after=10)
+    p.last_seen = 0
+    assert p.update(False, 5) is None
+    assert p.update(False, 11) == "away"
+    assert p.update(True, 12) == "back"
+
+
+def test_one_euro_smooths():
+    f = OneEuro2D(min_cutoff=1.0, beta=0.0)
+    rng = np.random.default_rng(1)
+    out = [f(100 + rng.normal(scale=5), 100, i / 30)[0] for i in range(60)]
+    assert np.std(out[20:]) < 3
