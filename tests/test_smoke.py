@@ -1,0 +1,139 @@
+"""Smoke test of the main loop: fake webcam, fake MediaPipe models, simulated time.
+
+Checks that everything works together (cursor, click, held gestures, headset detection)
+without a webcam or Windows. pynput is replaced by a stub if it is not installed.
+"""
+import sys
+import types
+from types import SimpleNamespace as NS
+
+import numpy as np
+import pytest
+import yaml
+
+from test_logic import make_hand
+
+
+def _stub_pynput():
+    try:
+        import pynput  # noqa: F401
+        return
+    except Exception:
+        pass
+    kb = types.ModuleType("pynput.keyboard")
+    kb.Key = type("K", (), {"__getattr__": lambda s, n: n})()
+    kb.Controller = kb.GlobalHotKeys = object
+    ms = types.ModuleType("pynput.mouse")
+    ms.Button = NS(left="l", right="r", middle="m")
+    ms.Controller = object
+    root = types.ModuleType("pynput")
+    root.keyboard, root.mouse = kb, ms
+    sys.modules.update({"pynput": root, "pynput.keyboard": kb, "pynput.mouse": ms})
+
+
+def _script(n):
+    if n < 30:
+        return make_hand(dx=0.001 * n)                                  # finger gun: cursor
+    if n < 33:
+        return make_hand(thumb_down=True)                               # trigger: click
+    if n < 60:
+        return make_hand(index=False, gesture="Thumb_Up")               # thumb up held
+    return make_hand(index=True, middle=True, ring=True, pinky=True, gesture="Open_Palm")
+
+
+@pytest.fixture
+def app_run(monkeypatch):
+    _stub_pynput()
+    import gesturedesk.app as A
+    from gesturedesk.wearables import KnnClassifier
+
+    frames = {"n": 0}
+
+    class Rec:
+        def recognize_for_video(self, img, ts):
+            h = _script(frames["n"])
+            frames["n"] += 1
+            return NS(hand_landmarks=[[NS(x=x, y=y, z=z) for x, y, z in h.pts]],
+                      handedness=[[NS(category_name="Right")]],
+                      gestures=[[NS(category_name=h.gesture, score=h.gesture_score)]])
+
+    class Face:  # face right above the hand (mouth close to the index tip)
+        def detect_for_video(self, img, ts):
+            kps = [NS(x=x, y=y) for x, y in
+                   [(.45, .3), (.55, .3), (.5, .35), (.5, .42), (.38, .35), (.62, .35)]]
+            return NS(detections=[NS(bounding_box=NS(origin_x=250, origin_y=100, width=140, height=160),
+                                     keypoints=kps)])
+
+    class Emb:
+        def __init__(self, p):
+            pass
+
+        def features(self, crops):
+            assert all(c is None or c.flags["C_CONTIGUOUS"] for c in crops)
+            v = np.ones(8, np.float32)
+            return v / np.linalg.norm(v)
+
+    class Cap:
+        def set(self, *a):
+            pass
+
+        def isOpened(self):
+            return True
+
+        def read(self):
+            if frames["n"] > 80:
+                app.quit = True
+            return True, np.zeros((480, 640, 3), np.uint8)
+
+        def release(self):
+            pass
+
+    mouse_log = []
+    monkeypatch.setattr(A.vision.GestureRecognizer, "create_from_options", staticmethod(lambda o: Rec()))
+    monkeypatch.setattr(A, "make_face_detector", lambda p: Face())
+    monkeypatch.setattr(A, "Embedder", Emb)
+    monkeypatch.setattr(A.cv2, "VideoCapture", lambda *a: Cap())
+    monkeypatch.setattr(A, "Mouse", lambda: NS(move=lambda x, y: None,
+                                               press=lambda b: mouse_log.append(("press", b)),
+                                               release=lambda b: mouse_log.append(("release", b)),
+                                               scroll=lambda n: None))
+    clk = [0.0]
+
+    def fake_monotonic():
+        clk[0] += 0.033  # ~30 fps
+        return clk[0]
+
+    with open(A.ROOT / "config.yaml", encoding="utf-8") as f:
+        cfg = yaml.safe_load(f)
+    cfg["preview"] = False
+    app = A.App(cfg, {"gesture": "x", "face": "y", "embedder": "z"})
+    app.start_hotkeys = lambda: None
+    ran = []
+    app.runner.run = lambda name, spec: ran.append(name)
+    knn = KnnClassifier()
+    knn.add(np.ones(8, np.float32) / np.sqrt(8), "headset")
+    knn.add(-np.ones(8, np.float32) / np.sqrt(8), "none")
+    app.knn = knn
+    monkeypatch.setattr(A.time, "monotonic", fake_monotonic)
+    app.run()
+    return app, ran, mouse_log
+
+
+def test_loop_end_to_end(app_run):
+    app, ran, mouse_log = app_run
+    assert ("press", "left") in mouse_log and ("release", "left") in mouse_log
+    assert ran.count("Thumb_Up") >= 3       # held + repeats
+    assert "Open_Palm" in ran
+    assert app.wear.state == "headset"
+
+
+def test_wear_confidence_is_a_probability(app_run):
+    app, _, _ = app_run
+    _, conf = app.wear_pred
+    assert 0.0 <= conf <= 1.0
+
+
+def test_shh_only_with_index_alone(app_run):
+    # 🤫 fires when pointing the index at the mouth, but not with an open hand in front of the face
+    _, ran, _ = app_run
+    assert ran.count("shh") == 1
