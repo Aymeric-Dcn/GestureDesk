@@ -1,0 +1,86 @@
+# GestureDesk — configuration (loaded at startup)
+# Available MediaPipe gestures:
+#   Open_Palm, Closed_Fist, Thumb_Up, Thumb_Down, ILoveYou (thumb + index + pinky)
+# + custom events: swipe_left / swipe_right / swipe_up / swipe_down, shh (index on the lips)
+# (Pointing_Up and Victory are reserved for the cursor and scrolling.)
+
+camera:
+  index: 0            # 0 = default webcam
+  width: 640
+  height: 480
+  fps: 30
+
+hand:
+  prefer: Right       # Right / Left / any — the hand in control
+  min_score: 0.6      # minimum confidence for a MediaPipe gesture
+
+cursor:
+  enabled: true
+  # Area of the webcam image mapped to the whole screen (x0, y0, x1, y1, between 0 and 1).
+  # The smaller it is, the less you move your hand — but the more sensitive it gets.
+  region: [0.22, 0.15, 0.78, 0.70]
+  smoothing: {min_cutoff: 1.2, beta: 0.015}   # One Euro filter
+  trigger: {press: 0.38, release: 0.55}       # thumb trigger thresholds (see HUD gauge)
+  drag_delay: 0.35
+  scroll_gain: 25
+
+gestures:
+  swipe_dist: 0.22    # fraction of the image width to travel for a swipe
+  cooldown: 0.8
+
+# event -> action. An action can contain:
+#   keys: "ctrl+shift+esc"        (several combos in a row: "ctrl+c, ctrl+v")
+#   run: "start spotify:"         (shell command)
+#   type: "text to type"
+#   builtin: toggle_armed | toggle_preview | lock
+#   hold: 0.6                     (seconds the gesture must be held)
+#   repeat: 0.15                  (repeats while the gesture is held)
+actions:
+  ILoveYou:    {builtin: toggle_armed, hold: 1.0}   # 🤟 enables / pauses all control
+  Open_Palm:   {keys: media_play_pause, hold: 0.7}
+  Thumb_Up:    {keys: media_volume_up, hold: 0.4, repeat: 0.12}
+  Thumb_Down:  {keys: media_volume_down, hold: 0.4, repeat: 0.12}
+  Closed_Fist: {keys: "win+shift+s", hold: 0.8}     # screenshot
+  swipe_right: {keys: media_next}
+  swipe_left:  {keys: media_previous}
+  swipe_up:    {keys: "win+tab"}
+  swipe_down:  {keys: "win+d"}
+  shh:         {keys: media_volume_mute, hold: 0.5}  # 🤫
+
+# Per-app profiles (foreground .exe name, case-insensitive).
+#   disable: true      -> gestures and cursor off (automatic audio keeps working)
+#   actions: {...}     -> overrides some actions in this app
+apps:
+  acs.exe: {disable: true}                 # Assetto Corsa
+  AssettoCorsa.exe: {disable: true}
+  AC2-Win64-Shipping.exe: {disable: true}  # ACC
+  vlc.exe:
+    actions:
+      swipe_right: {keys: "shift+right"}   # skip 3 s forward
+      swipe_left:  {keys: "shift+left"}
+
+audio:
+  enabled: true
+  check_every: 0.4        # seconds between two head checks
+  confirm: 2.5            # the state must be stable this long before switching
+  min_conf: 0.6
+  exclude: ["Hands-Free", "Mains libres"]   # skips the terrible Bluetooth hands-free profile of AirPods
+  # calibration label -> devices (part of the name shown by Windows,
+  # see `python -m gesturedesk devices`). input is optional.
+  # The names below are for a French Windows ("Haut-parleurs" = Speakers, "Casque" = Headphones).
+  profiles:
+    none:    {output: "Haut-parleurs"}
+    headset: {output: "Casque", input: "Casque"}
+    airpods: {output: "AirPods"}
+
+presence:
+  enabled: false          # locks the PC when you leave
+  away_after: 45          # seconds without a face
+  on_away: {builtin: lock}
+
+hotkeys:
+  toggle_armed: "<ctrl>+<alt>+g"
+  toggle_preview: "<ctrl>+<alt>+p"
+  quit: "<ctrl>+<alt>+q"
+
+preview: true             # webcam window with the HUD at startup
