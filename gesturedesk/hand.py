@@ -1,0 +1,286 @@
+"""Hand analysis: extended fingers, modes (cursor / scroll), held gestures and swipes.
+
+All distances are computed in 3D (x, y in pixels + MediaPipe z at the same scale)
+and normalized by the hand size, so it works whether the hand is close to or far
+from the webcam, and even when the finger points towards the screen.
+"""
+from __future__ import annotations
+
+import math
+from collections import deque
+from dataclasses import dataclass, field
+
+# MediaPipe Hands landmark indices
+WRIST = 0
+THUMB_TIP = 4
+INDEX_MCP, INDEX_PIP, INDEX_TIP = 5, 6, 8
+MIDDLE_MCP, MIDDLE_PIP, MIDDLE_TIP = 9, 10, 12
+RING_PIP, RING_TIP = 14, 16
+PINKY_MCP, PINKY_PIP, PINKY_TIP = 17, 18, 20
+
+HAND_CONNECTIONS = [
+    (0, 1), (1, 2), (2, 3), (3, 4), (0, 5), (5, 6), (6, 7), (7, 8),
+    (5, 9), (9, 10), (10, 11), (11, 12), (9, 13), (13, 14), (14, 15), (15, 16),
+    (13, 17), (17, 18), (18, 19), (19, 20), (0, 17),
+]
+
+# MediaPipe canned gestures already used by the cursor: never shortcuts.
+POINTER_GESTURES = {"Pointing_Up", "Victory"}
+
+
+@dataclass
+class HandFrame:
+    """One detected hand in one frame (normalized 0..1 coordinates, mirrored image)."""
+    pts: list            # 21 normalized (x, y, z) tuples
+    handedness: str      # "Left" / "Right"
+    gesture: str         # MediaPipe canned gesture ("Open_Palm", "None", ...)
+    gesture_score: float
+    w: int               # image width in pixels
+    h: int
+
+    def p3(self, i):
+        x, y, z = self.pts[i]
+        return (x * self.w, y * self.h, z * self.w)
+
+    def dist(self, a, b):
+        return math.dist(self.p3(a), self.p3(b))
+
+    @property
+    def scale(self):
+        return max(self.dist(WRIST, MIDDLE_MCP), 1e-6)
+
+    def extended(self, tip, pip):
+        """A finger is extended if its tip is clearly farther from the wrist than its joint."""
+        return self.dist(WRIST, tip) > 1.12 * self.dist(WRIST, pip)
+
+    @property
+    def fingers(self):
+        return {
+            "index": self.extended(INDEX_TIP, INDEX_PIP),
+            "middle": self.extended(MIDDLE_TIP, MIDDLE_PIP),
+            "ring": self.extended(RING_TIP, RING_PIP),
+            "pinky": self.extended(PINKY_TIP, PINKY_PIP),
+        }
+
+    @property
+    def trigger(self):
+        """Thumb ↔ side of the index distance (normalized). Small = trigger pressed."""
+        return min(self.dist(THUMB_TIP, INDEX_MCP), self.dist(THUMB_TIP, INDEX_PIP)) / self.scale
+
+    @property
+    def palm(self):
+        xs = [self.pts[i][0] for i in (WRIST, INDEX_MCP, MIDDLE_MCP, PINKY_MCP)]
+        ys = [self.pts[i][1] for i in (WRIST, INDEX_MCP, MIDDLE_MCP, PINKY_MCP)]
+        return sum(xs) / 4, sum(ys) / 4
+
+    def raw_mode(self):
+        f = self.fingers
+        if f["index"] and not f["ring"] and not f["pinky"]:
+            return "scroll" if f["middle"] else "cursor"
+        return "none"
+
+
+class ModeTracker:
+    """Avoids mode changes caused by a single noisy frame."""
+
+    def __init__(self, frames=3):
+        self.frames = frames
+        self.mode = "none"
+        self._cand, self._n = "none", 0
+
+    def update(self, raw):
+        if raw == self.mode:
+            self._cand, self._n = raw, 0
+            return self.mode
+        if raw == self._cand:
+            self._n += 1
+        else:
+            self._cand, self._n = raw, 1
+        if self._n >= self.frames:
+            self.mode, self._n = raw, 0
+        return self.mode
+
+
+class Trigger:
+    """Trigger with hysteresis: pressed < press_th, released > release_th."""
+
+    def __init__(self, press_th=0.38, release_th=0.55):
+        self.press_th, self.release_th = press_th, release_th
+        self.down = False
+
+    def update(self, value):
+        if not self.down and value < self.press_th:
+            self.down = True
+            return "press"
+        if self.down and value > self.release_th:
+            self.down = False
+            return "release"
+        return None
+
+
+@dataclass
+class _Hold:
+    label: str = "None"
+    since: float = 0.0
+    origin: tuple = (0.0, 0.0)
+    fired_at: float | None = None
+
+
+class GestureEngine:
+    """Turns gestures into events: held gestures (with repeat) and swipes.
+
+    actions_cfg: dict event_name -> {hold, repeat, ...}
+    """
+
+    def __init__(self, actions_cfg, min_score=0.6, swipe_dist=0.22, swipe_window=0.35,
+                 cooldown=0.8, still_tol=0.08):
+        self.cfg = actions_cfg
+        self.min_score = min_score
+        self.swipe_dist, self.swipe_window = swipe_dist, swipe_window
+        self.cooldown, self.still_tol = cooldown, still_tol
+        self.hold = _Hold()
+        self.trail = deque()
+        self.blocked_until = 0.0
+
+    def reset(self):
+        self.hold = _Hold()
+        self.trail.clear()
+
+    def update(self, hand: HandFrame | None, t: float, allow: bool = True):
+        """Returns the list of events fired on this frame."""
+        if hand is None or not allow:
+            self.reset()
+            return []
+        events = []
+        label = hand.gesture if hand.gesture_score >= self.min_score else "None"
+        if label in POINTER_GESTURES:
+            label = "None"
+        px, py = hand.palm
+
+        # --- swipes (open hand moving fast) ---
+        if label == "Open_Palm" or sum(hand.fingers.values()) >= 4:
+            self.trail.append((t, px, py))
+            while self.trail and t - self.trail[0][0] > self.swipe_window:
+                self.trail.popleft()
+            if t >= self.blocked_until and len(self.trail) >= 3:
+                dx = px - self.trail[0][1]
+                dy = py - self.trail[0][2]
+                name = None
+                if abs(dx) > self.swipe_dist and abs(dx) > 2 * abs(dy):
+                    name = "swipe_right" if dx > 0 else "swipe_left"
+                elif abs(dy) > self.swipe_dist and abs(dy) > 2 * abs(dx):
+                    name = "swipe_down" if dy > 0 else "swipe_up"
+                if name:
+                    events.append(name)
+                    self.blocked_until = t + self.cooldown
+                    self.trail.clear()
+                    self.hold = _Hold(label, t, (px, py), fired_at=t)  # no "held" right after
+                    return events
+        else:
+            self.trail.clear()
+
+        # --- held gestures ---
+        h = self.hold
+        moved = math.dist((px, py), h.origin) > self.still_tol
+        if label != h.label or moved:
+            self.hold = h = _Hold(label, t, (px, py))
+        if label == "None" or t < self.blocked_until:
+            return events
+        spec = self.cfg.get(label)
+        if not spec:
+            return events
+        hold_t = float(spec.get("hold", 0.6))
+        repeat = spec.get("repeat")
+        if h.fired_at is None:
+            if t - h.since >= hold_t:
+                h.fired_at = t
+                events.append(label)
+        elif repeat and t - h.fired_at >= float(repeat):
+            h.fired_at = t
+            events.append(label)
+        return events
+
+
+@dataclass
+class CursorController:
+    """Absolute cursor at the index tip + thumb trigger to click / drag.
+
+    mouse: object with move(x, y), press(button), release(button), scroll(ticks)
+    """
+    mouse: object
+    screen_w: int
+    screen_h: int
+    region: tuple = (0.2, 0.15, 0.8, 0.75)   # webcam image area mapped to the screen (x0, y0, x1, y1)
+    drag_delay: float = 0.35                 # trigger held longer than this -> drag and drop
+    scroll_gain: float = 25.0                # wheel ticks per image height
+    press_th: float = 0.38
+    release_th: float = 0.55
+    filt: object = None
+
+    pos: tuple = field(default=(0, 0), init=False)
+    _btn: str | None = field(default=None, init=False)
+    _pressed_at: float = field(default=0.0, init=False)
+    _hist: deque = field(default_factory=lambda: deque(maxlen=8), init=False)
+    _scroll_y: float | None = field(default=None, init=False)
+    _scroll_acc: float = field(default=0.0, init=False)
+
+    def __post_init__(self):
+        self.trigger = Trigger(self.press_th, self.release_th)
+
+    def _map(self, x, y):
+        x0, y0, x1, y1 = self.region
+        u = min(max((x - x0) / (x1 - x0), 0.0), 1.0)
+        v = min(max((y - y0) / (y1 - y0), 0.0), 1.0)
+        return u * (self.screen_w - 1), v * (self.screen_h - 1)
+
+    def release_all(self):
+        if self._btn:
+            self.mouse.release(self._btn)
+            self._btn = None
+        self.trigger.down = False
+        self._scroll_y = None
+        if self.filt:
+            self.filt.reset()
+
+    def update(self, hand: HandFrame, mode: str, t: float, suppress_move=False):
+        """mode: 'cursor' (left button) or 'scroll' (wheel + right button)."""
+        ev = self.trigger.update(hand.trigger)
+
+        # --- position ---
+        if mode == "cursor":
+            tx, ty = hand.pts[INDEX_TIP][0], hand.pts[INDEX_TIP][1]
+            sx, sy = self._map(tx, ty)
+            if self.filt:
+                sx, sy = self.filt(sx, sy, t)
+            self._hist.append((t, sx, sy))
+            # At the start of a click, freeze the cursor where it was before the press:
+            # lowering the thumb always moves the index a little.
+            frozen = self._btn and (t - self._pressed_at) < self.drag_delay
+            if not frozen and not suppress_move:
+                self.pos = (int(sx), int(sy))
+                self.mouse.move(*self.pos)
+            self._scroll_y = None
+        elif mode == "scroll":
+            y = (hand.pts[INDEX_TIP][1] + hand.pts[MIDDLE_TIP][1]) / 2
+            if self._scroll_y is not None and not self._btn:
+                self._scroll_acc += (self._scroll_y - y) * self.scroll_gain
+                ticks = int(self._scroll_acc)
+                if ticks:
+                    self.mouse.scroll(ticks)
+                    self._scroll_acc -= ticks
+            self._scroll_y = y
+
+        # --- buttons ---
+        if ev == "press" and not self._btn:
+            btn = "left" if mode == "cursor" else "right"
+            if btn == "left" and len(self._hist) >= 3:
+                # go back ~80 ms to click where we were aiming
+                target = next((p for p in reversed(self._hist) if t - p[0] >= 0.08), self._hist[0])
+                self.pos = (int(target[1]), int(target[2]))
+                self.mouse.move(*self.pos)
+            self.mouse.press(btn)
+            self._btn, self._pressed_at = btn, t
+        elif ev == "release" and self._btn:
+            self.mouse.release(self._btn)
+            self._btn = None
+        return ev
