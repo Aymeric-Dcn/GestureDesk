@@ -102,7 +102,7 @@ class KnnClassifier:
         idx = np.argsort(-sims)[: self.k]
         votes = Counter()
         for i in idx:
-            votes[self.y[i]] += float(sims[i])
+            votes[self.y[i]] += (float(sims[i]) + 1.0) / 2.0  # similarity mapped to [0, 1]
         label, score = votes.most_common(1)[0]
         return label, score / (sum(votes.values()) + 1e-9)
 
