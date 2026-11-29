@@ -211,7 +211,7 @@ class App:
 
     def handle_shh(self, hand, face, t, active):
         spec = self.actions.get("shh")
-        if not (active and spec and hand and hand.fingers["index"] and self.near_mouth(hand, face)):
+        if not (active and spec and hand and hand.raw_mode() == "cursor" and self.near_mouth(hand, face)):
             self.shh_since, self.shh_fired = None, False
             return False
         if self.shh_since is None:
