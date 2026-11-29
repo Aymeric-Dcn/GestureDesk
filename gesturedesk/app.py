@@ -226,7 +226,7 @@ class App:
         cap = open_camera(self.cfg)
         self.start_hotkeys()
         clock = Clock()
-        face, n, t_prev = None, 0, time.monotonic()
+        face, n, t_prev, win_open = None, 0, time.monotonic(), False
         hk = self.cfg["hotkeys"]
         log(f"GestureDesk started — screen {self.sw}x{self.sh}. "
             f"{hk['toggle_armed']} = pause, {hk['toggle_preview']} = preview, {hk['quit']} = quit")
@@ -278,16 +278,18 @@ class App:
                 if self.preview:
                     self.draw_hud(frame, hand, face, mode)
                     cv2.imshow(WIN_NAME, frame)
+                    win_open = True
                     k = cv2.waitKey(1) & 0xFF
                     if k in (27, ord("q")):
                         break
                     if cv2.getWindowProperty(WIN_NAME, cv2.WND_PROP_VISIBLE) < 1:
                         self.preview = False
-                else:
+                elif win_open:
                     try:
                         cv2.destroyWindow(WIN_NAME)
                     except cv2.error:
                         pass
+                    win_open = False
         finally:
             self.cursor.release_all()
             cap.release()
