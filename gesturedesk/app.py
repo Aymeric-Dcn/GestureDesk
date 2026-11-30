@@ -88,6 +88,7 @@ class App:
         make_dpi_aware()
         self.sw, self.sh = screen_size()
         self.armed = True
+        self.gestures_on = bool(cfg["gestures"].get("enabled", False))
         self.preview = bool(cfg.get("preview", True))
         self.quit = False
 
@@ -119,6 +120,7 @@ class App:
         self.runner = ActionRunner(builtins={
             "toggle_armed": self.toggle_armed,
             "toggle_preview": self.toggle_preview,
+            "toggle_gestures": self.toggle_gestures,
             "lock": lock_workstation,
         }, log=log)
 
@@ -162,6 +164,12 @@ class App:
         self.recenter_pending = bool(cc.get("recenter_on_start", True)) and not self.cursor.relative
 
     # ---------- built-in actions ----------
+    def toggle_gestures(self, on=None):
+        """Hand gestures and cursor on / off (off by default: they weren't reliable enough)."""
+        self.gestures_on = (not self.gestures_on) if on is None else bool(on)
+        self.cursor.release_all()
+        log(f"Hand gestures {'ON' if self.gestures_on else 'OFF'}")
+
     def toggle_armed(self):
         self.armed = not self.armed
         self.cursor.release_all()
@@ -181,6 +189,7 @@ class App:
         self._hk = keyboard.GlobalHotKeys({
             hk["toggle_armed"]: self.toggle_armed,
             hk["toggle_preview"]: self.toggle_preview,
+            hk.get("toggle_gestures", "<ctrl>+<alt>+h"): self.toggle_gestures,
             hk.get("recenter", "<ctrl>+<alt>+c"): self.recenter,
             hk["quit"]: lambda: setattr(self, "quit", True),
         })
@@ -310,7 +319,8 @@ class App:
                 img = mp.Image(image_format=mp.ImageFormat.SRGB, data=small)
                 ts, t = clock.ms(), time.monotonic()
 
-                hand = self.pick_hand(self.rec.recognize_for_video(img, ts), w, h)
+                # gestures off: no hand detection at all (saves CPU), only the face for audio
+                hand = self.pick_hand(self.rec.recognize_for_video(img, ts), w, h) if self.gestures_on else None
                 if n % 3 == 0:
                     face = best_face(self.face.detect_for_video(img, ts), scale=w / small.shape[1])
                 n += 1

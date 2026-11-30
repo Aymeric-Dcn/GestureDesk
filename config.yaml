@@ -47,6 +47,9 @@ cursor:
   scroll_invert: true  # true: hand up = page goes up (scrolls down), like pushing the page
 
 gestures:
+  # Hand gestures and cursor. Off by default: not reliable enough in real use (see README).
+  # Ctrl+Alt+H (or the voice: "Jarvis, active les gestes") turns them on.
+  enabled: false
   swipe_dist: 0.22    # fraction of the image width to travel for a swipe
   cooldown: 0.8
 
@@ -117,6 +120,7 @@ hotkeys:
   toggle_armed: "<ctrl>+<alt>+g"
   toggle_preview: "<ctrl>+<alt>+p"
   recenter: "<ctrl>+<alt>+c"
+  toggle_gestures: "<ctrl>+<alt>+h"
   quit: "<ctrl>+<alt>+q"
 
 preview: true             # webcam window with the HUD at startup

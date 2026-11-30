@@ -110,6 +110,7 @@ def app_run(monkeypatch, tmp_path):
     from gesturedesk.config import load_config
     cfg = load_config(A.ROOT / "config.yaml")
     cfg["preview"] = False
+    cfg["gestures"]["enabled"] = True   # the smoke test exercises the gestures too
     cfg["record"] = str(tmp_path / "session.csv")   # also exercises the recorder
     app = A.App(cfg, {"gesture": "x", "face": "y", "embedder": "z"})
     app.start_hotkeys = lambda: None
@@ -175,3 +176,9 @@ def test_face_box_scaled_back_to_full_frame():
     assert (f.bounding_box.origin_x, f.bounding_box.width) == (200, 160)
     assert f.keypoints[0].x == 0.5                       # keypoints are normalized: unchanged
     assert A.best_face(NS(detections=[det])) is det
+
+
+def test_gestures_off_by_default_skip_hand_detection():
+    from gesturedesk.config import load_config
+    import gesturedesk.app as A
+    assert load_config(A.ROOT / "config.yaml")["gestures"]["enabled"] is False
