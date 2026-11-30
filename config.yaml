@@ -27,7 +27,8 @@ cursor:
   click: pinch        # pinch: touch the thumb and index tips | thumb: lower the thumb against the index
   trigger: {press: 0.30, release: 0.45}       # click thresholds (see the gauge at the bottom of the preview)
   drag_delay: 0.35
-  scroll_gain: 25
+  scroll_gain: 60      # wheel ticks per image height: higher = scrolls faster
+  scroll_invert: true  # true: move the hand up = the page goes up (scrolls down), like pushing the page
 
 gestures:
   swipe_dist: 0.22    # fraction of the image width to travel for a swipe

@@ -237,7 +237,8 @@ class CursorController:
     region: tuple = (0.2, 0.15, 0.8, 0.75)   # absolute: webcam image area mapped to the screen
     drag_delay: float = 0.35                 # pinch held longer than this -> drag and drop
     click: str = "pinch"                     # "pinch" (thumb + index tips) or "thumb" (thumb against the index)
-    scroll_gain: float = 25.0                # wheel ticks per image height
+    scroll_gain: float = 60.0                # wheel ticks per image height
+    scroll_invert: bool = True               # True: hand up = page goes up (like pushing the page)
     press_th: float = 0.30
     release_th: float = 0.45
     filt: object = None
@@ -322,8 +323,9 @@ class CursorController:
             self.lift()  # the cursor never moves while scrolling
             y = (hand.pts[INDEX_TIP][1] + hand.pts[MIDDLE_TIP][1]) / 2
             if self._scroll_y is not None and not self._btn:
-                self._scroll_acc += (self._scroll_y - y) * self.scroll_gain
-                ticks = int(self._scroll_acc)
+                sign = -1.0 if self.scroll_invert else 1.0
+                self._scroll_acc += sign * (self._scroll_y - y) * self.scroll_gain
+                ticks = int(self._scroll_acc)  # int() truncates towards 0 in both directions
                 if ticks:
                     self.mouse.scroll(ticks)
                     self._scroll_acc -= ticks

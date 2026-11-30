@@ -179,11 +179,16 @@ def test_scroll_never_moves_cursor():
 
 def test_scroll_and_right_click():
     mouse = FakeMouse()
-    c = CursorController(mouse, 1920, 1080, scroll_gain=25)
+    c = CursorController(mouse, 1920, 1080)
     for i in range(10):
         c.update(make_hand(middle=True, dy=-0.02 * i), "scroll", i * 0.03)   # hand moving up
     ticks = sum(e[1] for e in mouse.log if e[0] == "scroll")
-    assert ticks >= 3
+    assert ticks <= -8                       # inverted by default: hand up = scroll down, and fast
+    mouse2 = FakeMouse()
+    c2 = CursorController(mouse2, 1920, 1080, scroll_invert=False)
+    for i in range(10):
+        c2.update(make_hand(middle=True, dy=-0.02 * i), "scroll", i * 0.03)
+    assert sum(e[1] for e in mouse2.log if e[0] == "scroll") >= 8
     c.update(make_hand(middle=True, pinch=True), "scroll", 1.0)
     assert mouse.log[-1][:2] == ("press", "right")
 
