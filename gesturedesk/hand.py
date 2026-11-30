@@ -243,8 +243,11 @@ class CursorController:
     region: tuple = (0.35, 0.35, 0.65, 0.65) # absolute: webcam image area mapped to the screen
     drag_delay: float = 0.35                 # pinch held longer than this -> drag and drop
     click: str = "pinch"                     # "pinch" (thumb + index tips) or "thumb" (thumb against the index)
-    scroll_gain: float = 60.0                # wheel ticks per image height
+    scroll_gain: float = 60.0                # drag: wheel ticks per image height
     scroll_invert: bool = True               # True: hand up = page goes up (like pushing the page)
+    scroll_mode: str = "rate"                # rate: joystick (offset from start = speed) | drag
+    scroll_speed: float = 15.0               # rate: wheel notches per second for an offset of 10 % of the image
+    scroll_deadzone: float = 0.02            # rate: offset ignored around the starting point
     press_th: float = 0.30
     release_th: float = 0.45
     filt: object = None
@@ -256,6 +259,7 @@ class CursorController:
     _pressed_at: float = field(default=0.0, init=False)
     _hist: deque = field(default_factory=lambda: deque(maxlen=8), init=False)
     _scroll_y: float | None = field(default=None, init=False)
+    _scroll_t: float = field(default=0.0, init=False)
     _scroll_acc: float = field(default=0.0, init=False)
 
     def __post_init__(self):
@@ -338,15 +342,26 @@ class CursorController:
             self._scroll_y = None
         elif mode == "scroll":
             self.lift()  # the cursor never moves while scrolling
-            y = (hand.pts[INDEX_TIP][1] + hand.pts[MIDDLE_TIP][1]) / 2
-            if self._scroll_y is not None and not self._btn:
-                sign = -1.0 if self.scroll_invert else 1.0
-                self._scroll_acc += sign * (self._scroll_y - y) * self.scroll_gain
+            y = (hand.pts[INDEX_MCP][1] + hand.pts[MIDDLE_MCP][1]) / 2   # knuckles: steady
+            sign = -1.0 if self.scroll_invert else 1.0
+            if self._scroll_y is None:
+                self._scroll_y, self._scroll_t, self._scroll_acc = y, t, 0.0   # starting point
+            elif not self._btn:
+                if self.scroll_mode == "rate":
+                    # joystick: hand above / below the starting point = scroll speed,
+                    # back to the starting point = stop. No big movements, no return stroke.
+                    off = self._scroll_y - y
+                    mag = max(abs(off) - self.scroll_deadzone, 0.0)
+                    dt = min(max(t - self._scroll_t, 0.0), 0.1)
+                    self._scroll_acc += sign * math.copysign(mag, off) / 0.1 * self.scroll_speed * dt
+                else:
+                    self._scroll_acc += sign * (self._scroll_y - y) * self.scroll_gain
+                    self._scroll_y = y
                 ticks = int(self._scroll_acc)  # int() truncates towards 0 in both directions
                 if ticks:
                     self.mouse.scroll(ticks)
                     self._scroll_acc -= ticks
-            self._scroll_y = y
+            self._scroll_t = t
 
         # --- buttons ---
         if ev == "press" and not self._btn:

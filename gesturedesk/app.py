@@ -90,7 +90,8 @@ class App:
             relative=cc.get("mode", "absolute") == "relative", anchor=cc.get("anchor", "knuckle"),
             speed=cc.get("speed", 2.5), accel=cc.get("accel", 1.5), region=tuple(cc["region"]),
             drag_delay=cc["drag_delay"], scroll_gain=cc["scroll_gain"], click=cc.get("click", "pinch"),
-            scroll_invert=cc.get("scroll_invert", True),
+            scroll_invert=cc.get("scroll_invert", True), scroll_mode=cc.get("scroll_mode", "rate"),
+            scroll_speed=cc.get("scroll_speed", 15.0), scroll_deadzone=cc.get("scroll_deadzone", 0.02),
             press_th=cc["trigger"]["press"], release_th=cc["trigger"]["release"],
             filt=OneEuro2D(**cc["smoothing"]))
         self.modes = ModeTracker()

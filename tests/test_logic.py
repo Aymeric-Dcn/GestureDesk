@@ -177,20 +177,40 @@ def test_scroll_never_moves_cursor():
     assert mouse.pos == (960, 540)
 
 
-def test_scroll_and_right_click():
+def test_scroll_drag_mode_and_right_click():
     mouse = FakeMouse()
-    c = CursorController(mouse, 1920, 1080)
+    c = CursorController(mouse, 1920, 1080, scroll_mode="drag")
     for i in range(10):
         c.update(make_hand(middle=True, dy=-0.02 * i), "scroll", i * 0.03)   # hand moving up
     ticks = sum(e[1] for e in mouse.log if e[0] == "scroll")
     assert ticks <= -8                       # inverted by default: hand up = scroll down, and fast
     mouse2 = FakeMouse()
-    c2 = CursorController(mouse2, 1920, 1080, scroll_invert=False)
+    c2 = CursorController(mouse2, 1920, 1080, scroll_mode="drag", scroll_invert=False)
     for i in range(10):
         c2.update(make_hand(middle=True, dy=-0.02 * i), "scroll", i * 0.03)
     assert sum(e[1] for e in mouse2.log if e[0] == "scroll") >= 8
     c.update(make_hand(middle=True, pinch=True), "scroll", 1.0)
     assert mouse.log[-1][:2] == ("press", "right")
+
+
+def _scroll_ticks(offset, seconds=1.0, **kw):
+    mouse = FakeMouse()
+    c = CursorController(mouse, 1920, 1080, **kw)
+    c.update(make_hand(middle=True), "scroll", 0.0)                      # starting point
+    t = 0.0
+    while t < seconds:
+        t += 0.033
+        c.update(make_hand(middle=True, dy=-offset), "scroll", t)        # hand held above the start
+    return sum(e[1] for e in mouse.log if e[0] == "scroll")
+
+
+def test_scroll_rate_joystick():
+    assert _scroll_ticks(0.01) == 0                       # inside the dead zone: nothing
+    small, big = _scroll_ticks(0.05), _scroll_ticks(0.12)
+    assert -8 <= small <= -3                              # small offset: a few notches per second
+    assert big < 2 * small                                # bigger offset: faster (more negative)
+    assert _scroll_ticks(0.05, scroll_invert=False) > 0   # direction
+    assert abs(_scroll_ticks(0.05, seconds=3.0)) > 2.5 * abs(small)   # keeps scrolling while held
 
 
 def test_absolute_recenter_small_zone():

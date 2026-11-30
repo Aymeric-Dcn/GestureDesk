@@ -30,7 +30,12 @@ cursor:
   click: pinch        # pinch: touch the thumb and index tips | thumb: lower the thumb against the index
   trigger: {press: 0.30, release: 0.45}       # click thresholds (see the gauge at the bottom of the preview)
   drag_delay: 0.35
-  scroll_gain: 60      # wheel ticks per image height: higher = scrolls faster
+  # rate: joystick — move the hand a little up / down from where you started and hold,
+  #       further = faster, back to the start = stop | drag: the page follows the hand
+  scroll_mode: rate
+  scroll_speed: 15     # rate: wheel notches per second for an offset of 10 % of the image
+  scroll_deadzone: 0.02
+  scroll_gain: 60      # drag only
   scroll_invert: true  # true: hand up = page goes up (scrolls down), like pushing the page
 
 gestures:
