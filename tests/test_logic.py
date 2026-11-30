@@ -273,3 +273,28 @@ def test_knn_scores_sum_to_one():
 def test_index_up():
     assert make_hand().index_up
     assert not make_hand(index=False).index_up
+
+
+def test_white_ratio_and_tight_ear_crops():
+    from gesturedesk.wearables import head_crops, white_ratio
+    img = np.zeros((720, 1280, 3), np.uint8)
+    img[400:430, 500:515] = 255                       # a small white "AirPod" under the right ear
+    box = (500, 250, 280, 320)                        # x, y, w, h
+    kps = [(0, 0)] * 4 + [(505, 380), (775, 380)]     # ear keypoints
+    head, right, left = head_crops(img, box, kps)
+    assert right.shape[0] < 0.6 * box[2] and right.shape[1] < 0.4 * box[2]   # tight crops
+    assert white_ratio(right) > 0.02 and white_ratio(left) == 0.0   # ~3 % (was ~1 % with the old crops)
+    assert white_ratio(None) == 0.0
+
+
+def test_samples_from_older_feature_version_are_ignored(tmp_path):
+    p = tmp_path / "old.npz"
+    np.savez_compressed(p, X=np.ones((2, 4), np.float32), y=np.array(["a", "b"]))   # no version = v1
+    k = KnnClassifier.load(p)
+    assert k.stale and not k.ready
+    k2 = KnnClassifier()
+    k2.add(np.ones(4, np.float32) / 2, "a")
+    k2.add(-np.ones(4, np.float32) / 2, "b")
+    k2.save(tmp_path / "new.npz")
+    k3 = KnnClassifier.load(tmp_path / "new.npz")
+    assert not k3.stale and k3.ready

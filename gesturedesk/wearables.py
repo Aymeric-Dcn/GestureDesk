@@ -36,16 +36,32 @@ def _crop(img, cx, cy, half_w, half_h):
     return np.ascontiguousarray(img[y0:y1, x0:x1])
 
 
+# Bump when the features change: samples recorded with another version are ignored.
+FEATURE_VERSION = 2
+
+
 def head_crops(rgb, box, kps):
-    """Enlarged head (for a headset) + close-ups of both ears (for AirPods)."""
+    """Enlarged head (for a headset) + tight close-ups of both ears (for AirPods).
+
+    The ear crops are centred slightly below the ear keypoint (tragion), where an
+    AirPod and its stem sit, and kept small so the AirPod is a big part of the crop
+    rather than a few pixels lost in hair and background."""
     x, y, bw, bh = box
     cx, cy = x + bw / 2, y + bh / 2
     crops = [_crop(rgb, cx, cy - 0.1 * bh, bw * 1.0, bh * 0.95)]
-    ear = 0.32 * bw
     for i in (KP_EAR_R, KP_EAR_L):
         ex, ey = kps[i]
-        crops.append(_crop(rgb, ex, ey + 0.15 * ear, ear, ear * 1.2))
+        crops.append(_crop(rgb, ex, ey + 0.12 * bw, 0.18 * bw, 0.28 * bw))
     return crops
+
+
+def white_ratio(crop):
+    """Share of bright, unsaturated (white) pixels: AirPods are small white objects."""
+    if crop is None:
+        return 0.0
+    import cv2
+    hsv = cv2.cvtColor(crop, cv2.COLOR_RGB2HSV)
+    return float(np.mean((hsv[..., 2] > 190) & (hsv[..., 1] < 50)))
 
 
 class Embedder:
@@ -74,7 +90,8 @@ class Embedder:
         self.dim = self.dim or len(vecs[0])
         # hidden ear (head turned) -> zero vector, does not affect the similarity
         vecs = [v if v is not None else np.zeros(self.dim, np.float32) for v in vecs]
-        f = np.concatenate([vecs[0], 1.5 * vecs[1], 1.5 * vecs[2]])  # more weight on the ears
+        whites = np.array([white_ratio(c) for c in crops[1:]], np.float32)
+        f = np.concatenate([vecs[0], 1.5 * vecs[1], 1.5 * vecs[2], 3.0 * whites])  # more weight on the ears
         return f / (np.linalg.norm(f) + 1e-9)
 
 
@@ -116,14 +133,20 @@ class KnnClassifier:
 
     def save(self, path):
         Path(path).parent.mkdir(parents=True, exist_ok=True)
-        np.savez_compressed(path, X=self.X, y=np.array(self.y))
+        np.savez_compressed(path, X=self.X, y=np.array(self.y), version=FEATURE_VERSION)
 
     @classmethod
-    def load(cls, path, k=7):
-        c = cls(k)
+    def load(cls, path, **kw):
+        c = cls(**kw)
+        c.stale = False
         if Path(path).exists():
             d = np.load(path)
-            c.X, c.y = d["X"].astype(np.float32), [str(s) for s in d["y"]]
+            version = int(d["version"]) if "version" in d else 1
+            if version != FEATURE_VERSION:
+                c.stale = True  # recorded with older features: recalibration needed
+                return c
+            for x, y in zip(d["X"].astype(np.float32), d["y"]):
+                c.add(x, str(y))
         return c
 
 

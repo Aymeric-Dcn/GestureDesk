@@ -121,7 +121,9 @@ class App:
                 log("[audio] audio switching is only available on Windows")
             self.embedder = Embedder(paths["embedder"])
             self.knn = KnnClassifier.load(SAMPLES_PATH)
-            if not self.knn.ready:
+            if self.knn.stale:
+                log("[audio] calibration made with an older version -> run `python -m gesturedesk calibrate` again")
+            elif not self.knn.ready:
                 log("[audio] not calibrated yet -> run `python -m gesturedesk calibrate`")
             self.wear = StableState(a["confirm"], min_conf=0.0)  # thresholds are applied by decide()
             self.wear_pred, self.wear_checked = (None, 0.0), 0.0
@@ -357,6 +359,8 @@ def calibrate(cfg, paths):
     face_det = make_face_detector(paths["face"])
     emb = Embedder(paths["embedder"])
     knn = KnnClassifier.load(SAMPLES_PATH)
+    if knn.stale:
+        print("Samples recorded with an older version were ignored: record every state again.")
     cap = open_camera(cfg)
     clock = Clock()
     rec, last, live = None, 0.0, {}
