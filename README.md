@@ -1,7 +1,8 @@
-# GestureDesk 🖐️🎧
+# GestureDesk 🎙️🎧🖐️
 
-Control your Windows PC with your webcam: cursor at your fingertip, gestures → shortcuts, and an
-audio output that switches by itself when you put on your headset or your AirPods.
+Control your Windows PC with your voice ("Jarvis, ...") and your webcam: the audio output switches
+by itself when you put on your headset or your AirPods, and hand gestures / a fingertip cursor
+can be turned on.
 
 100 % local (MediaPipe on the CPU), no image ever leaves the PC.
 
