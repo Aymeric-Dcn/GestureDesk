@@ -119,7 +119,7 @@ def test_thumb_click_still_available():
 
 def test_relative_click_lands_where_aimed():
     mouse = FakeMouse()
-    c = CursorController(mouse, 1920, 1080)
+    c = CursorController(mouse, 1920, 1080, relative=True)
     t = 0.0
     for i in range(6):
         c.update(make_hand(dx=0.005 * i), "cursor", t)
@@ -142,7 +142,7 @@ def test_cursor_mapping_covers_screen():
 
 def test_relative_cursor_no_jump_and_acceleration():
     mouse = FakeMouse()
-    c = CursorController(mouse, 1920, 1080)
+    c = CursorController(mouse, 1920, 1080, relative=True)
     c.update(make_hand(dx=0.3), "cursor", 0.0)
     assert mouse.pos == (960, 540)                   # entering cursor mode: no jump
     c.update(make_hand(dx=0.31), "cursor", 0.033)    # slow move
@@ -158,7 +158,7 @@ def test_relative_cursor_no_jump_and_acceleration():
 
 def test_relative_cursor_lift_and_clamp():
     mouse = FakeMouse()
-    c = CursorController(mouse, 1920, 1080)
+    c = CursorController(mouse, 1920, 1080, relative=True)
     for i in range(20):
         c.update(make_hand(dx=0.03 * i), "cursor", i * 0.033)
     assert mouse.pos[0] == 1919                       # clamped to the screen
@@ -169,7 +169,7 @@ def test_relative_cursor_lift_and_clamp():
 
 def test_scroll_never_moves_cursor():
     mouse = FakeMouse()
-    c = CursorController(mouse, 1920, 1080)
+    c = CursorController(mouse, 1920, 1080, relative=True)
     c.update(make_hand(), "cursor", 0.0)
     for i in range(10):
         c.update(make_hand(middle=True, dy=0.03 * i), "scroll", 0.1 + i * 0.033)
@@ -191,6 +191,20 @@ def test_scroll_and_right_click():
     assert sum(e[1] for e in mouse2.log if e[0] == "scroll") >= 8
     c.update(make_hand(middle=True, pinch=True), "scroll", 1.0)
     assert mouse.log[-1][:2] == ("press", "right")
+
+
+def test_absolute_recenter_small_zone():
+    mouse = FakeMouse()
+    c = CursorController(mouse, 1920, 1080)               # absolute, 30 % zone
+    h = make_hand(dy=0.1)
+    region = c.recenter(h)
+    assert abs((region[2] - region[0]) - 0.3) < 1e-6
+    c.update(h, "cursor", 0.0)
+    assert abs(mouse.pos[0] - 960) <= 2 and abs(mouse.pos[1] - 540) <= 2     # hand = screen centre
+    c.update(make_hand(dx=0.15, dy=0.1), "cursor", 1.0)                      # 15 % of the image
+    assert mouse.pos[0] >= 1915                                              # = to the right edge
+    edge = c.recenter(make_hand(dx=0.5, dy=-0.5))                            # zone kept inside the image
+    assert edge[2] <= 1.0 and edge[1] >= 0.0
 
 
 def test_hold_and_repeat():

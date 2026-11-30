@@ -87,7 +87,7 @@ class App:
         cc = cfg["cursor"]
         self.cursor = CursorController(
             mouse=Mouse(), screen_w=self.sw, screen_h=self.sh,
-            relative=cc.get("mode", "relative") == "relative", anchor=cc.get("anchor", "knuckle"),
+            relative=cc.get("mode", "absolute") == "relative", anchor=cc.get("anchor", "knuckle"),
             speed=cc.get("speed", 2.5), accel=cc.get("accel", 1.5), region=tuple(cc["region"]),
             drag_delay=cc["drag_delay"], scroll_gain=cc["scroll_gain"], click=cc.get("click", "pinch"),
             scroll_invert=cc.get("scroll_invert", True),
@@ -133,6 +133,8 @@ class App:
         self.presence = Presence(p["away_after"]) if p["enabled"] else None
         self.shh_since, self.shh_fired = None, False
         self.fps = 0.0
+        self.last_hand = None
+        self.recenter_pending = bool(cc.get("recenter_on_start", True)) and not self.cursor.relative
 
     # ---------- built-in actions ----------
     def toggle_armed(self):
@@ -144,12 +146,17 @@ class App:
     def toggle_preview(self):
         self.preview = not self.preview
 
+    def recenter(self):
+        """Hotkey: the cursor zone is centred on where the hand is (or will be next)."""
+        self.recenter_pending = True
+
     def start_hotkeys(self):
         from pynput import keyboard
         hk = self.cfg["hotkeys"]
         self._hk = keyboard.GlobalHotKeys({
             hk["toggle_armed"]: self.toggle_armed,
             hk["toggle_preview"]: self.toggle_preview,
+            hk.get("recenter", "<ctrl>+<alt>+c"): self.recenter,
             hk["quit"]: lambda: setattr(self, "quit", True),
         })
         self._hk.start()
@@ -242,7 +249,8 @@ class App:
         face, n, t_prev, win_open, mode = None, 0, time.monotonic(), False, "none"
         hk = self.cfg["hotkeys"]
         log(f"GestureDesk started — screen {self.sw}x{self.sh}. "
-            f"{hk['toggle_armed']} = pause, {hk['toggle_preview']} = preview, {hk['quit']} = quit")
+            f"{hk['toggle_armed']} = pause, {hk['toggle_preview']} = preview, "
+            f"{hk.get('recenter', '<ctrl>+<alt>+c')} = recentre the cursor zone, {hk['quit']} = quit")
         try:
             while not self.quit:
                 ok, frame = cap.read()
@@ -272,6 +280,10 @@ class App:
                 mode = self.modes.update(hand.raw_mode(keep=mode if held else None) if hand else "none")
                 shh = self.handle_shh(hand, face, t, active)
 
+                if active and hand and mode in ("cursor", "scroll") and self.recenter_pending:
+                    region = self.cursor.recenter(hand)
+                    self.recenter_pending = False
+                    log(f"[cursor] zone centred on your hand: region: {list(region)}")
                 if active and hand and mode in ("cursor", "scroll") and self.cfg["cursor"]["enabled"]:
                     self.cursor.update(hand, mode, t, suppress_move=shh)
                     self.engine.reset()

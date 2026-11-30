@@ -224,22 +224,23 @@ class GestureEngine:
 class CursorController:
     """Cursor driven by the hand + pinch (thumb + index) to click / drag.
 
-    relative=True (default): works like a touchpad. Only hand *movements* move the
+    relative=False (default): a small `region` of the webcam image is mapped to the
+    whole screen; recenter() moves it to where your hand naturally is.
+    relative=True: works like a touchpad. Only hand *movements* move the
     cursor, with pointer acceleration: slow = precise, fast = crosses the screen.
     Leaving cursor mode "lifts the finger", so you can reposition your hand and
     scrolling never drags the cursor anywhere.
-    relative=False: absolute mapping of `region` of the webcam image to the screen.
 
     mouse: object with get() -> (x, y), move(x, y), press(button), release(button), scroll(ticks)
     """
     mouse: object
     screen_w: int
     screen_h: int
-    relative: bool = True
+    relative: bool = False
     anchor: str = "knuckle"                  # "knuckle" (index base, steady when clicking) or "tip"
     speed: float = 2.5                       # relative: screen widths per image width at normal speed
     accel: float = 1.5                       # relative: pointer acceleration
-    region: tuple = (0.2, 0.15, 0.8, 0.75)   # absolute: webcam image area mapped to the screen
+    region: tuple = (0.35, 0.35, 0.65, 0.65) # absolute: webcam image area mapped to the screen
     drag_delay: float = 0.35                 # pinch held longer than this -> drag and drop
     click: str = "pinch"                     # "pinch" (thumb + index tips) or "thumb" (thumb against the index)
     scroll_gain: float = 60.0                # wheel ticks per image height
@@ -268,6 +269,17 @@ class CursorController:
 
     def _clamp(self, x, y):
         return min(max(x, 0.0), self.screen_w - 1.0), min(max(y, 0.0), self.screen_h - 1.0)
+
+    def recenter(self, hand: HandFrame):
+        """Absolute mode: centre the mapped region on where the hand is now (same size)."""
+        i = INDEX_MCP if self.anchor == "knuckle" else INDEX_TIP
+        x, y = hand.pts[i][0], hand.pts[i][1]
+        x0, y0, x1, y1 = self.region
+        hw, hh = (x1 - x0) / 2, (y1 - y0) / 2
+        x, y = min(max(x, hw), 1 - hw), min(max(y, hh), 1 - hh)
+        self.region = (round(x - hw, 3), round(y - hh, 3), round(x + hw, 3), round(y + hh, 3))
+        self.lift()
+        return self.region
 
     def lift(self):
         """Hand left cursor mode: the next movement starts from the current cursor position."""

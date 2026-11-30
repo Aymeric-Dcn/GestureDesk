@@ -16,6 +16,40 @@ hand:
 
 cursor:
   enabled: true
+  # absolute: a small zone of the webcam image = the whole screen (recommended)
+  # relative: like a touchpad (moving the hand back also moves the cursor back)
+  mode: absolute
+  anchor: knuckle     # knuckle (base of the index, steady when clicking) or tip
+  # absolute: the zone (x0, y0, x1, y1, between 0 and 1). Smaller = smaller hand movements.
+  # Ctrl+Alt+C centres it on your hand; it's also centred on the hand at startup.
+  region: [0.35, 0.35, 0.65, 0.65]
+  recenter_on_start: true
+  speed: 2.5          # relative only
+  accel: 1.5          # relative only
+  smoothing: {min_cutoff: 1.2, beta: 0.015}   # One Euro filter
+  click: pinch        # pinch: touch the thumb and index tips | thumb: lower the thumb against the index
+  trigger: {press: 0.30, release: 0.45}       # click thresholds (see the gauge at the bottom of the preview)
+  drag_delay: 0.35
+  scroll_gain: 60      # wheel ticks per image height: higher = scrolls faster
+  scroll_invert: true  # true: hand up = page goes up (scrolls down), like pushing the page
+
+gestures:
+#   Open_Palm, Closed_Fist, Thumb_Up, Thumb_Down, ILoveYou (thumb + index + pinky)
+# + custom events: swipe_left / swipe_right / swipe_up / swipe_down, shh (index on the lips)
+# (Pointing_Up and Victory are reserved for the cursor and scrolling.)
+
+camera:
+  index: 0            # 0 = default webcam
+  width: 1280         # 720p: an ear is ~2x more pixels than in 480p (AirPods detection)
+  height: 720
+  fps: 30
+
+hand:
+  prefer: Right       # Right / Left / any — the hand in control
+  min_score: 0.6      # minimum confidence for a MediaPipe gesture
+
+cursor:
+  enabled: true
   # relative: like a touchpad, small hand movements + pointer acceleration (recommended)
   # absolute: `region` of the webcam image is mapped to the whole screen
   mode: relative
@@ -95,6 +129,7 @@ presence:
 hotkeys:
   toggle_armed: "<ctrl>+<alt>+g"
   toggle_preview: "<ctrl>+<alt>+p"
+  recenter: "<ctrl>+<alt>+c"
   quit: "<ctrl>+<alt>+q"
 
 preview: true             # webcam window with the HUD at startup
