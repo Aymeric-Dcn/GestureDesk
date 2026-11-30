@@ -79,6 +79,9 @@ def app_run(monkeypatch):
         def set(self, *a):
             pass
 
+        def get(self, prop):
+            return 30.0
+
         def isOpened(self):
             return True
 

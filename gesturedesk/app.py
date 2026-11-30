@@ -36,11 +36,16 @@ def beep(high=True):
 def open_camera(cfg):
     c = cfg["camera"]
     cap = cv2.VideoCapture(c["index"], cv2.CAP_DSHOW if IS_WIN else cv2.CAP_ANY)
+    if not cap.isOpened():
+        sys.exit(f"Cannot open webcam {c['index']} (try camera.index: 1)")
+    # Without MJPG, most USB webcams send raw frames and drop to ~10 fps in 720p.
+    cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
     cap.set(cv2.CAP_PROP_FRAME_WIDTH, c["width"])
     cap.set(cv2.CAP_PROP_FRAME_HEIGHT, c["height"])
     cap.set(cv2.CAP_PROP_FPS, c["fps"])
-    if not cap.isOpened():
-        sys.exit(f"Cannot open webcam {c['index']} (try camera.index: 1)")
+    w, h = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+    log(f"[camera] {w}x{h} @ {cap.get(cv2.CAP_PROP_FPS):.0f} fps requested "
+        "(the real rate is the fps shown in the preview)")
     return cap
 
 
