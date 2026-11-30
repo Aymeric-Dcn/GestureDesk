@@ -9,9 +9,9 @@ audio output that switches by itself when you put on your headset or your AirPod
 
 | Gesture | Effect (configurable in `config.yaml`) |
 |---|---|
-| ☝️ **Point** (index extended, other fingers folded) and move the hand | moves the cursor, like on a touchpad |
+| ☝️ **Point** (index extended, other fingers folded) and move the hand | moves the cursor (a small zone around your hand = the whole screen) |
 | ↳ **pinch** thumb + index tips | **left click** (held > 0.35 s = drag and drop) |
-| ✌️ index + middle extended, move the hand up / down | **scroll** (the cursor stays put) |
+| ✌️ index + middle extended, then move the hand a little up / down and hold | **scroll** like a joystick: further = faster, back = stop |
 | ↳ pinch | **right click** |
 | ✋ open hand held | play / pause |
 | ✋ swipe → / ← | next / previous track |
@@ -27,7 +27,8 @@ Also:
 - **Per-app profiles**: gestures automatically disabled in Assetto Corsa / ACC (automatic audio keeps
   working), different actions in VLC, etc.
 - **Auto-lock** (optional) when you leave your desk.
-- Global hotkeys: `Ctrl+Alt+G` pause, `Ctrl+Alt+P` webcam preview, `Ctrl+Alt+Q` quit.
+- Global hotkeys: `Ctrl+Alt+G` pause, `Ctrl+Alt+P` webcam preview, `Ctrl+Alt+C` recentre the cursor
+  zone on your hand, `Ctrl+Alt+Q` quit.
 
 ## Installation
 
@@ -87,14 +88,17 @@ The MediaPipe models (~15 MB) are downloaded automatically into `models/` on fir
 
 ## Tuning
 
-- **Cursor too slow / you move your hand too much** → raise `cursor.speed`. **Not precise enough** →
-  lower `cursor.accel`.
+- **You move your hand too much / not precise enough** → make `cursor.region` smaller / bigger (30 %
+  of the image by default). It is centred on your hand when you first point; `Ctrl+Alt+C`
+  recentres it, and the log prints the values to copy into `config.yaml`.
 - **Jittery cursor** → lower `cursor.smoothing.min_cutoff` (0.6). **Laggy cursor** → raise `beta`.
 - **Ghost clicks / missed clicks** → watch the "pinch" gauge at the bottom of the preview: set
   `trigger.press` slightly above the value with the tips touching, and `release` below the value
   with the fingers apart.
-- **Scroll direction / speed** → `scroll_invert`, `scroll_gain`.
-- Prefer the old behaviour? `mode: absolute` (fixed area of the image = the screen), `click: thumb`.
+- **Scroll direction / speed** → `scroll_invert`, `scroll_speed`, `scroll_deadzone`.
+- Other behaviours: `mode: relative` (touchpad), `scroll_mode: drag` (the page follows the hand),
+  `click: thumb` (thumb against the index).
+- The cursor freezes while your hand is in front of your face (unstable landmarks there).
 - **Audio switching too slow / too jumpy** → `audio.confirm` (seconds of stability before switching).
   If it hesitates between states, run the calibration again and add samples: the live scores at
   the bottom show which states get confused. Record the headset around your neck as `none`.
@@ -117,9 +121,11 @@ webcam ─► MediaPipe GestureRecognizer ─► 21 hand landmarks + gesture
 ```
 
 Some design choices:
-- **Touchpad, not absolute pointing**: mapping a zone of the image to the screen meant big arm
-  movements, and the cursor followed the hand when it drifted while scrolling. In relative mode
-  only movements count (with acceleration), and leaving cursor mode "lifts the finger".
+- **Small absolute zone, joystick scroll**: the first version mapped half of the image to the screen
+  (big arm movements). A touchpad-like relative mode was tried next, but in the air there is no
+  "lifting the finger": moving the hand back moved the cursor back. A 30 % zone centred where the
+  hand rests needs small movements and has no return stroke; scrolling works like a joystick
+  around the point where it started, for the same reason.
 - **Pinch to click, anchored on the knuckle**: the first version used the thumb as a trigger against
   the index; it wasn't intuitive and a resting thumb kept clicking. The cursor follows the base of
   the index, which barely moves when pinching, and is frozen during the click anyway.
