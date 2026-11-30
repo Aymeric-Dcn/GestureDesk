@@ -20,10 +20,11 @@ cursor:
   # absolute: a small zone of the webcam image = the whole screen (recommended)
   # relative: like a touchpad (moving the hand back also moves the cursor back)
   mode: absolute
-  anchor: knuckle     # knuckle (base of the index, steady when clicking) or tip
+  anchor: tip         # tip (follows the fingertip) or knuckle (base of the index, moves less)
   # absolute: the zone (x0, y0, x1, y1, between 0 and 1). Smaller = smaller hand movements.
+  # 16 % x 10 % = the square drawn with the fingertip in a recorded session.
   # Ctrl+Alt+C centres it on your hand; it's also centred on the hand at startup.
-  region: [0.35, 0.35, 0.65, 0.65]
+  region: [0.42, 0.45, 0.58, 0.55]
   recenter_on_start: true
   speed: 2.5          # relative only
   accel: 1.5          # relative only

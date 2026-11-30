@@ -215,7 +215,7 @@ def test_scroll_rate_joystick():
 
 def test_absolute_recenter_small_zone():
     mouse = FakeMouse()
-    c = CursorController(mouse, 1920, 1080)               # absolute, 30 % zone
+    c = CursorController(mouse, 1920, 1080, region=(0.35, 0.35, 0.65, 0.65), anchor="knuckle")
     h = make_hand(dy=0.1)
     region = c.recenter(h)
     assert abs((region[2] - region[0]) - 0.3) < 1e-6
@@ -402,3 +402,16 @@ def test_scroll_start_point_reset_between_scrolls():
     for i in range(30):
         c.update(make_hand(middle=True, dy=0.05), "scroll", 1.0 + i * 0.033)   # held still
     assert sum(e[1] for e in mouse.log if e[0] == "scroll") == 0
+
+
+def test_default_zone_matches_recorded_square():
+    # recorded session: the fingertip square spanned ~16 % x 10 % of the image
+    mouse = FakeMouse()
+    c = CursorController(mouse, 1920, 1080)
+    c.recenter(make_hand())
+    xs, ys = [], []
+    for i, (dx, dy) in enumerate([(-0.08, -0.05), (0.08, -0.05), (0.08, 0.05), (-0.08, 0.05)]):
+        c.lift()
+        c.update(make_hand(dx=dx, dy=dy), "cursor", float(i))
+        xs.append(mouse.pos[0]); ys.append(mouse.pos[1])
+    assert min(xs) <= 10 and max(xs) >= 1909 and min(ys) <= 10 and max(ys) >= 1069

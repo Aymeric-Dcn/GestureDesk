@@ -237,10 +237,10 @@ class CursorController:
     screen_w: int
     screen_h: int
     relative: bool = False
-    anchor: str = "knuckle"                  # "knuckle" (index base, steady when clicking) or "tip"
+    anchor: str = "tip"                      # "tip" (follows the fingertip) or "knuckle" (base of the index)
     speed: float = 2.5                       # relative: screen widths per image width at normal speed
     accel: float = 1.5                       # relative: pointer acceleration
-    region: tuple = (0.35, 0.35, 0.65, 0.65) # absolute: webcam image area mapped to the screen
+    region: tuple = (0.42, 0.45, 0.58, 0.55) # absolute: webcam image area mapped to the screen (16 % x 10 %)
     drag_delay: float = 0.35                 # pinch held longer than this -> drag and drop
     click: str = "pinch"                     # "pinch" (thumb + index tips) or "thumb" (thumb against the index)
     scroll_gain: float = 60.0                # drag: wheel ticks per image height
