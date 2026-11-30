@@ -359,9 +359,10 @@ def calibrate(cfg, paths):
     knn = KnnClassifier.load(SAMPLES_PATH)
     cap = open_camera(cfg)
     clock = Clock()
-    rec, last = None, 0.0
+    rec, last, live = None, 0.0, {}
     print("\nCalibration: for each state, press its key to start / stop recording.")
     print("Move your head (left, right, up, down), change position and lighting a bit.")
+    print("Tip: also record the headset around your neck / on the desk as 'none'.")
     print("Aim for ~60 samples per state. Keys: " +
           ", ".join(f"{i + 1}={l}" for i, l in enumerate(labels)) + ", s=save, r=clear all, q=quit\n")
     try:
@@ -389,9 +390,13 @@ def calibrate(cfg, paths):
                 elif knn.ready and t - last > 0.4:
                     feat = emb.features(crops)
                     if feat is not None:
-                        lab, conf = knn.predict(feat)
-                        cv2.putText(frame, f"I see: {lab} {conf:.0%}", (10, 470),
-                                    cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 255), 2)
+                        live = knn.scores(feat)
+                        last = t
+            if knn.ready and live:
+                # live score of every state: shows which ones get confused
+                txt = "I see: " + "  ".join(f"{l} {live.get(l, 0):.0%}" for l in labels)
+                cv2.putText(frame, txt, (10, frame.shape[0] - 12), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 0, 0), 3)
+                cv2.putText(frame, txt, (10, frame.shape[0] - 12), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 255, 255), 1)
             counts = knn.counts()
             for i, l in enumerate(labels):
                 col = (0, 0, 255) if rec == l else (255, 255, 255)
