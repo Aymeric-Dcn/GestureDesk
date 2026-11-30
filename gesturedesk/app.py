@@ -222,6 +222,20 @@ class App:
         self.wear.state = None  # re-apply whatever is detected next
         log(f"[audio] ignoring '{label}' for {retry:.0f} s")
 
+    @staticmethod
+    def over_face(hand, face):
+        """Hand in front of the face: landmarks get unstable, the cursor must not move."""
+        if hand is None or face is None:
+            return False
+        box, _ = face_geometry(face, hand.w, hand.h)
+        x, y, bw, bh = box
+        m = 0.15
+        for i in (INDEX_TIP, 5):  # tip and knuckle of the index
+            px, py = hand.pts[i][0] * hand.w, hand.pts[i][1] * hand.h
+            if x - m * bw <= px <= x + (1 + m) * bw and y - m * bh <= py <= y + (1 + m) * bh:
+                return True
+        return False
+
     def near_mouth(self, hand, face):
         if hand is None or face is None:
             return False
@@ -281,11 +295,15 @@ class App:
                 mode = self.modes.update(hand.raw_mode(keep=mode if held else None) if hand else "none")
                 shh = self.handle_shh(hand, face, t, active)
 
+                on_face = self.over_face(hand, face)
                 if active and hand and mode in ("cursor", "scroll") and self.recenter_pending:
                     region = self.cursor.recenter(hand)
                     self.recenter_pending = False
                     log(f"[cursor] zone centred on your hand: region: {list(region)}")
-                if active and hand and mode in ("cursor", "scroll") and self.cfg["cursor"]["enabled"]:
+                if active and hand and mode in ("cursor", "scroll") and on_face and not self.cursor._btn:
+                    self.cursor.lift()  # frozen while the hand is in front of the face
+                    self.engine.reset()
+                elif active and hand and mode in ("cursor", "scroll") and self.cfg["cursor"]["enabled"]:
                     self.cursor.update(hand, mode, t, suppress_move=shh)
                     self.engine.reset()
                 else:

@@ -33,11 +33,13 @@ def _stub_pynput():
 
 def _script(n):
     if n < 30:
-        return make_hand(dx=0.001 * n)                                  # finger gun: cursor
+        return make_hand(dx=0.001 * n, dy=0.2)                         # pointing below the face: cursor
     if n < 33:
-        return make_hand(pinch=True)                                    # pinch: click
+        return make_hand(pinch=True, dy=0.2)                            # pinch: click
     if n < 60:
         return make_hand(index=False, gesture="Thumb_Up")               # thumb up held
+    if n < 90:
+        return make_hand(dx=0.05)                                       # index on the lips: 🤫
     return make_hand(index=True, middle=True, ring=True, pinky=True, gesture="Open_Palm")
 
 
@@ -81,7 +83,7 @@ def app_run(monkeypatch):
             return True
 
         def read(self):
-            if frames["n"] > 80:
+            if frames["n"] > 120:
                 app.quit = True
             return True, np.zeros((480, 640, 3), np.uint8)
 
@@ -145,3 +147,10 @@ def test_failed_bluetooth_label_is_blocked(app_run):
     app._audio_failed("headset")
     assert app.wear.state is None
     assert app.bt_blocked["headset"] > A.time.monotonic()
+
+
+def test_cursor_frozen_in_front_of_the_face(app_run):
+    app, _, _ = app_run
+    face = app.face.detect_for_video(None, 0).detections[0]
+    assert app.over_face(make_hand(), face)                 # index in front of the face
+    assert not app.over_face(make_hand(dy=0.2), face)       # pointing below the face
