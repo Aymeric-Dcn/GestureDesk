@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import sys
 import time
+import warnings
 from ctypes import (HRESULT, POINTER, Structure, addressof, c_int, c_longlong, c_uint,
                     c_ulong, c_void_p, c_wchar_p, sizeof)
 
@@ -55,7 +56,10 @@ def _endpoints(flow, state_mask):
     for i in range(coll.GetCount()):
         imm = coll.Item(i)
         try:
-            dev = AudioUtilities.CreateDevice(imm)
+            with warnings.catch_warnings():
+                # pycaw warns about every property a disconnected device can't provide
+                warnings.simplefilter("ignore", UserWarning)
+                dev = AudioUtilities.CreateDevice(imm)
             yield imm, dev.id, dev.FriendlyName, imm.GetState()
         except COMError:
             continue
