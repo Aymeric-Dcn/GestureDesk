@@ -68,6 +68,12 @@ The MediaPipe models (~15 MB) are downloaded automatically into `models/` on fir
    is recognized. AirPods are small: record samples **with both ears visible**, and add more if it
    hesitates (new samples are added to the existing ones).
 
+   Calibration only records samples, it never switches the audio: that happens when GestureDesk runs.
+
+   AirPods vs nothing is the hard case. That's why the AirPods profile has its own low `min_conf`:
+   a doubt is enough to try to connect them. If they're closed in their case they won't connect,
+   GestureDesk then ignores them for `retry_after` seconds and applies the next best state.
+
 3. **Run**:
    ```bat
    python -m gesturedesk
