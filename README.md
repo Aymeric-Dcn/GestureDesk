@@ -9,10 +9,11 @@ audio output that switches by itself when you put on your headset or your AirPod
 
 | Gesture | Effect (configurable in `config.yaml`) |
 |---|---|
-| ☝️ **Point** (index extended, other fingers folded) and move the hand | moves the cursor (a small zone around your hand = the whole screen) |
-| ↳ **pinch** thumb + index tips | **left click** (held > 0.35 s = drag and drop) |
+| ☝️ **Point** (index extended, other fingers folded) and move the fingertip | moves the cursor (a small zone around your hand = the whole screen) |
+| ↳ **pinch** thumb + index tips, release | **left click** (where you were pointing just before pinching) |
+| ↳ pinch and move the hand | **drag and drop** |
+| ↳ pinch held still 2.5 s | **right click** |
 | ✌️ index + middle extended, then move the hand a little up / down and hold | **scroll** like a joystick: further = faster, back = stop |
-| ↳ pinch | **right click** |
 | ✋ open hand held | play / pause |
 | ✋ swipe → / ← | next / previous track |
 | ✋ swipe ↑ / ↓ | `Win+Tab` / `Win+D` (desktop) |
@@ -88,8 +89,8 @@ The MediaPipe models (~15 MB) are downloaded automatically into `models/` on fir
 
 ## Tuning
 
-- **You move your hand too much / not precise enough** → make `cursor.region` smaller / bigger (30 %
-  of the image by default). It is centred on your hand when you first point; `Ctrl+Alt+C`
+- **You move your hand too much / not precise enough** → make `cursor.region` smaller / bigger
+  (16 % x 10 % of the image by default: the square drawn with the fingertip in a recorded session). It is centred on your hand when you first point; `Ctrl+Alt+C`
   recentres it, and the log prints the values to copy into `config.yaml`.
 - **Jittery cursor** → lower `cursor.smoothing.min_cutoff` (0.6). **Laggy cursor** → raise `beta`.
 - **Ghost clicks / missed clicks** → watch the "pinch" gauge at the bottom of the preview: set
@@ -139,9 +140,13 @@ Some design choices:
   "lifting the finger": moving the hand back moved the cursor back. A 30 % zone centred where the
   hand rests needs small movements and has no return stroke; scrolling works like a joystick
   around the point where it started, for the same reason.
-- **Pinch to click, anchored on the knuckle**: the first version used the thumb as a trigger against
-  the index; it wasn't intuitive and a resting thumb kept clicking. The cursor follows the base of
-  the index, which barely moves when pinching, and is frozen during the click anyway.
+- **Fingertip cursor, click on release**: a recorded session showed that people move the fingertip,
+  not the hand (the knuckle covered less than half the distance). Pinching moves the fingertip, so
+  the click is sent on release at the position from just before the pinch, and a drag only starts
+  when the knuckle moves. Natural clicks lasted up to ~2 s, hence the 2.5 s right click. A pinching
+  hand is never in scroll mode: the middle finger often looks extended for a moment while pinching.
+- **Strict config loading**: a duplicated `cursor:` section once silently overrode the real one
+  (YAML keeps the last duplicate). Duplicate keys are now an error with their line numbers.
 - **3D distances**: when you point at the screen (so at the webcam), the finger looks very short in
   2D; with MediaPipe's `z` depth it is still seen as extended.
 - **Headset detection learned on you**: no public model recognizes "AirPods in an ear", so it learns
