@@ -12,11 +12,13 @@ if sys.platform != "win32":
     raise ImportError("audio_win only works on Windows")
 
 import comtypes
-from comtypes import CLSCTX_ALL, COMMETHOD, GUID, IUnknown
+from comtypes import CLSCTX_ALL, COMMETHOD, COMError, GUID, IUnknown
 from pycaw.pycaw import AudioUtilities
 
 E_RENDER, E_CAPTURE = 0, 1
 DEVICE_STATE_ACTIVE = 1
+DEVICE_STATEMASK_ALL = 0xF
+STATE_NAMES = {1: "active", 2: "disabled", 4: "not present", 8: "disconnected"}
 ROLES = (0, 1, 2)  # eConsole, eMultimedia, eCommunications
 
 
@@ -43,16 +45,29 @@ class IPolicyConfig(IUnknown):
 CLSID_POLICY_CONFIG = GUID("{870af99c-171d-4f9e-af0d-e63df40c2bc9}")
 
 
-def list_devices(flow=E_RENDER):
-    """[(id, name)] of active devices. flow: E_RENDER (output) or E_CAPTURE (microphone)."""
+def _endpoints(flow, state_mask):
+    """Yields (IMMDevice, id, name, state)."""
     comtypes.CoInitialize()
     enum = AudioUtilities.GetDeviceEnumerator()
-    coll = enum.EnumAudioEndpoints(flow, DEVICE_STATE_ACTIVE)
-    out = []
+    coll = enum.EnumAudioEndpoints(flow, state_mask)
     for i in range(coll.GetCount()):
-        dev = AudioUtilities.CreateDevice(coll.Item(i))
-        out.append((dev.id, dev.FriendlyName))
-    return out
+        imm = coll.Item(i)
+        try:
+            dev = AudioUtilities.CreateDevice(imm)
+            yield imm, dev.id, dev.FriendlyName, imm.GetState()
+        except COMError:
+            continue
+
+
+def list_devices(flow=E_RENDER):
+    """[(id, name)] of active devices. flow: E_RENDER (output) or E_CAPTURE (microphone)."""
+    return [(i, n) for _, i, n, _ in _endpoints(flow, DEVICE_STATE_ACTIVE)]
+
+
+def list_inactive_devices(flow=E_RENDER):
+    """[(name, state)] of known but inactive devices (e.g. paired Bluetooth headphones)."""
+    return [(n, STATE_NAMES.get(st, str(st))) for _, _, n, st in _endpoints(flow, DEVICE_STATEMASK_ALL)
+            if st != DEVICE_STATE_ACTIVE]
 
 
 def find_device(match: str, flow=E_RENDER, exclude=()):
@@ -87,3 +102,4 @@ def apply_profile(profile: dict, exclude=(), log=print):
     if done:
         log(f"[audio] -> {', '.join(done)}")
     return done
+

@@ -21,10 +21,15 @@ def main():
 
     if args.command == "devices":
         from . import audio_win
-        for title, flow in (("Active outputs", audio_win.E_RENDER), ("Active microphones", audio_win.E_CAPTURE)):
-            print(f"\n{title}:")
+        for title, flow in (("outputs", audio_win.E_RENDER), ("microphones", audio_win.E_CAPTURE)):
+            print(f"\nActive {title}:")
             for _, name in audio_win.list_devices(flow):
                 print("  -", name)
+            inactive = audio_win.list_inactive_devices(flow)
+            if inactive:
+                print(f"Known but inactive {title} (paired Bluetooth devices show up here):")
+                for name, state in inactive:
+                    print(f"  - {name}  [{state}]")
         return
 
     paths = ensure_models()
