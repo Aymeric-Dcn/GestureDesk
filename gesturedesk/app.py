@@ -140,6 +140,11 @@ class App:
         self.shh_since, self.shh_fired = None, False
         self.fps = 0.0
         self.last_hand = None
+        self.recorder = None
+        if cfg.get("record"):
+            from .replay import Recorder
+            self.recorder = Recorder(cfg["record"])
+            log(f"[record] recording the session to {cfg['record']}")
         self.recenter_pending = bool(cc.get("recenter_on_start", True)) and not self.cursor.relative
 
     # ---------- built-in actions ----------
@@ -325,6 +330,10 @@ class App:
                         if self.armed or spec.get("builtin") == "toggle_armed":
                             self.runner.run(e, spec)
 
+                if self.recorder:
+                    fb = face_geometry(face, w, h)[0] if face is not None else None
+                    self.recorder.write(t, mode, hand, self.cursor.pos, fb, w, h)
+
                 dt = t - t_prev
                 t_prev = t
                 self.fps = 0.9 * self.fps + 0.1 * (1 / dt if dt > 0 else 0)
@@ -345,6 +354,9 @@ class App:
                     win_open = False
         finally:
             self.cursor.release_all()
+            if self.recorder:
+                self.recorder.close()
+                log(f"[record] saved {self.cfg['record']}")
             cap.release()
             cv2.destroyAllWindows()
 

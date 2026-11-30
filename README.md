@@ -105,6 +105,19 @@ The MediaPipe models (~15 MB) are downloaded automatically into `models/` on fir
 - Music paused after a switch → resumed automatically (`resume_media`).
 - Start with Windows: put a shortcut to `start.bat` in `shell:startup`.
 
+## Recording a session for tuning
+
+Settings are easier to tune on real data than by feel:
+
+```bat
+python -m gesturedesk --record session.csv     # use it normally for ~30 s, then Ctrl+Alt+Q
+python -m gesturedesk replay session.csv       # fps, jitter, mode switches, clicks, scroll
+```
+
+The CSV contains the hand landmarks, the detected mode and the cursor position for every frame (no
+image). `replay` runs the recorded hands through the cursor logic with the current `config.yaml`, so
+settings can be compared offline.
+
 ## How it works
 
 ```

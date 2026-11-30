@@ -44,7 +44,7 @@ def _script(n):
 
 
 @pytest.fixture
-def app_run(monkeypatch):
+def app_run(monkeypatch, tmp_path):
     _stub_pynput()
     import gesturedesk.app as A
     from gesturedesk.wearables import KnnClassifier
@@ -111,6 +111,7 @@ def app_run(monkeypatch):
     with open(A.ROOT / "config.yaml", encoding="utf-8") as f:
         cfg = yaml.safe_load(f)
     cfg["preview"] = False
+    cfg["record"] = str(tmp_path / "session.csv")   # also exercises the recorder
     app = A.App(cfg, {"gesture": "x", "face": "y", "embedder": "z"})
     app.start_hotkeys = lambda: None
     ran = []
@@ -157,3 +158,12 @@ def test_cursor_frozen_in_front_of_the_face(app_run):
     face = app.face.detect_for_video(None, 0).detections[0]
     assert app.over_face(make_hand(), face)                 # index in front of the face
     assert not app.over_face(make_hand(dy=0.2), face)       # pointing below the face
+
+
+def test_session_recorded_and_replayable(app_run):
+    from gesturedesk.replay import cursor_kwargs_from_config, load, summarize
+    app, _, _ = app_run
+    frames = load(app.cfg["record"])
+    assert len(frames) > 100 and any(f[1] for f in frames)
+    stats = summarize(frames, cursor_kwargs_from_config(app.cfg["cursor"]))
+    assert stats["clicks"] >= 1

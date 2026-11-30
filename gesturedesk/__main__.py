@@ -2,6 +2,8 @@
 
     bt connect AirPods      connect a paired Bluetooth audio device (test)
     bt disconnect AirPods   disconnect it
+    --record session.csv    record the session (hand landmarks, modes, cursor) for tuning
+    replay session.csv      stats of a recorded session with the current config
 """
 import argparse
 from pathlib import Path
@@ -18,11 +20,23 @@ def load_config(path):
 
 def main():
     ap = argparse.ArgumentParser(prog="gesturedesk", description="Control your PC with your webcam")
-    ap.add_argument("command", nargs="?", default="run", choices=["run", "calibrate", "devices", "bt"])
-    ap.add_argument("args", nargs="*", help="for bt: connect|disconnect NAME")
+    ap.add_argument("command", nargs="?", default="run", choices=["run", "calibrate", "devices", "bt", "replay"])
+    ap.add_argument("args", nargs="*", help="bt: connect|disconnect NAME — replay: FILE.csv")
+    ap.add_argument("--record", metavar="FILE.csv", help="record the session for tuning")
     ap.add_argument("--config", default=str(ROOT / "config.yaml"))
     args = ap.parse_args()
     cfg = load_config(Path(args.config))
+    if args.record:
+        cfg["record"] = args.record
+
+    if args.command == "replay":
+        from .replay import cursor_kwargs_from_config, load, summarize
+        if len(args.args) != 1:
+            ap.error("usage: replay FILE.csv")
+        stats = summarize(load(args.args[0]), cursor_kwargs_from_config(cfg["cursor"]))
+        for k, v in stats.items():
+            print(f"{k:>22}: {v}")
+        return
 
     if args.command == "devices":
         from . import audio_win
