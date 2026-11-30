@@ -2,7 +2,7 @@
 import threading
 import time
 
-from gesturedesk.audio import AudioSwitcher
+from gesturedesk.audio import AudioSwitcher, decide
 
 PROFILES = {
     "none": {"output": "Haut-parleurs (Realtek", "input": "UGREEN"},
@@ -94,6 +94,21 @@ def test_unpaired_airpods_do_not_crash():
     sw, logs = make(b)
     sw.switch("airpods", block=True)
     assert b.default is None and any("no paired device" in l for l in logs)
+
+
+LENIENT = {**PROFILES, "airpods": {**PROFILES["airpods"], "min_conf": 0.3}}
+
+
+def test_decide_doubt_is_enough_for_airpods():
+    assert decide({"none": 0.6, "airpods": 0.4}, LENIENT, 0.6) == ("airpods", 0.4)
+    assert decide({"none": 0.8, "airpods": 0.2}, LENIENT, 0.6) == ("none", 0.8)
+    assert decide({"headset": 0.95, "none": 0.05}, LENIENT, 0.6) == ("headset", 0.95)
+    assert decide({"none": 0.5, "headset": 0.5}, LENIENT, 0.6) == (None, 0.0)   # real doubt, no AirPods: wait
+
+
+def test_decide_ignores_blocked_and_renormalizes():
+    label, score = decide({"none": 0.55, "airpods": 0.45}, LENIENT, 0.6, blocked={"airpods"})
+    assert label == "none" and abs(score - 1.0) < 1e-9
 
 
 def test_only_latest_request_is_kept():

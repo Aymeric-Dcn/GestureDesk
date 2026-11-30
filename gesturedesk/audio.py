@@ -16,6 +16,27 @@ import threading
 import time
 
 
+def decide(scores: dict, profiles: dict, default_min_conf: float, blocked=()):
+    """Picks the state to switch to from the k-NN scores.
+
+    Profiles with their own (lower) `min_conf` are checked first: for AirPods, a
+    doubt is enough to try, since they simply won't connect if they're in their
+    case. Blocked labels (failed connection) are ignored and the remaining scores
+    are renormalized. Returns (label, score) or (None, 0.0).
+    """
+    cands = {l: s for l, s in scores.items() if l not in blocked}
+    total = sum(cands.values())
+    if not total:
+        return None, 0.0
+    cands = {l: s / total for l, s in cands.items()}
+    lenient = sorted((l for l in cands if "min_conf" in profiles.get(l, {})), key=lambda l: -cands[l])
+    for l in lenient:
+        if cands[l] >= float(profiles[l]["min_conf"]):
+            return l, cands[l]
+    best = max(cands, key=cands.get)
+    return (best, cands[best]) if cands[best] >= default_min_conf else (None, 0.0)
+
+
 class AudioSwitcher:
     def __init__(self, backend, audio_cfg: dict, log=print):
         """backend: module with find_device, apply_profile, bt_connect, bt_disconnect, E_RENDER."""
