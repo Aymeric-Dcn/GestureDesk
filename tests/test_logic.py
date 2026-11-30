@@ -388,3 +388,17 @@ def test_evaluate_report():
         lin.add(x, l)
     txt = evaluate(lin, ["none", "headset", "airpods"])
     assert "Estimated accuracy" in txt and "airpods" in txt
+
+
+def test_scroll_start_point_reset_between_scrolls():
+    # scroll with the hand high, stop (other gesture), scroll again lower down:
+    # the second scroll must start from its own point, not from the first one
+    mouse = FakeMouse()
+    c = CursorController(mouse, 1920, 1080)
+    for i in range(10):
+        c.update(make_hand(middle=True, dy=-0.15), "scroll", i * 0.033)
+    c.end_scroll()                                        # hand left scroll mode
+    mouse.log.clear()
+    for i in range(30):
+        c.update(make_hand(middle=True, dy=0.05), "scroll", 1.0 + i * 0.033)   # held still
+    assert sum(e[1] for e in mouse.log if e[0] == "scroll") == 0

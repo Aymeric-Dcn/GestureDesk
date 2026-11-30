@@ -302,6 +302,7 @@ class App:
                     log(f"[cursor] zone centred on your hand: region: {list(region)}")
                 if active and hand and mode in ("cursor", "scroll") and on_face and not self.cursor._btn:
                     self.cursor.lift()  # frozen while the hand is in front of the face
+                    self.cursor.end_scroll()
                     self.engine.reset()
                 elif active and hand and mode in ("cursor", "scroll") and self.cfg["cursor"]["enabled"]:
                     self.cursor.update(hand, mode, t, suppress_move=shh)
@@ -310,6 +311,7 @@ class App:
                     if self.cursor._btn or self.cursor.trigger.down:
                         self.cursor.release_all()
                     self.cursor.lift()
+                    self.cursor.end_scroll()
                     events = self.engine.update(hand, t, allow=not self.app_disabled)
                     for e in events:
                         spec = self.actions.get(e)

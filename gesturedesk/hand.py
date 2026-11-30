@@ -285,6 +285,11 @@ class CursorController:
         self.lift()
         return self.region
 
+    def end_scroll(self):
+        """Hand left scroll mode: the next scroll starts from its own point."""
+        self._scroll_y = None
+        self._scroll_acc = 0.0
+
     def lift(self):
         """Hand left cursor mode: the next movement starts from the current cursor position."""
         self._last = None
@@ -297,7 +302,7 @@ class CursorController:
             self.mouse.release(self._btn)
             self._btn = None
         self.trigger.down = False
-        self._scroll_y = None
+        self.end_scroll()
         self.lift()
 
     def _target(self, hand: HandFrame, t: float):
