@@ -4,6 +4,7 @@
     bt disconnect AirPods   disconnect it
     --record session.csv    record the session (hand landmarks, modes, cursor) for tuning
     replay session.csv      stats of a recorded session with the current config
+    camtest                 raw webcam frame rate per resolution / format (no processing)
 """
 import argparse
 from pathlib import Path
@@ -14,7 +15,7 @@ from .models import ROOT, ensure_models
 
 def main():
     ap = argparse.ArgumentParser(prog="gesturedesk", description="Control your PC with your webcam")
-    ap.add_argument("command", nargs="?", default="run", choices=["run", "calibrate", "devices", "bt", "replay"])
+    ap.add_argument("command", nargs="?", default="run", choices=["run", "calibrate", "devices", "bt", "replay", "camtest"])
     ap.add_argument("args", nargs="*", help="bt: connect|disconnect NAME — replay: FILE.csv")
     ap.add_argument("--record", metavar="FILE.csv", help="record the session for tuning")
     ap.add_argument("--config", default=str(ROOT / "config.yaml"))
@@ -22,6 +23,11 @@ def main():
     cfg = load_config(Path(args.config))
     if args.record:
         cfg["record"] = args.record
+
+    if args.command == "camtest":
+        from .camtest import run
+        run(cfg["camera"]["index"])
+        return
 
     if args.command == "replay":
         from .replay import cursor_kwargs_from_config, load, summarize
