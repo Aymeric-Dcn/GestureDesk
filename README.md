@@ -5,6 +5,39 @@ audio output that switches by itself when you put on your headset or your AirPod
 
 100 % local (MediaPipe on the CPU), no image ever leaves the PC.
 
+## Voice: "Jarvis, ..."
+
+Say **"Jarvis"** followed by a command, in one sentence ("Jarvis, mets le casque"), or "Jarvis"
+alone: it answers "Oui ?" and listens to the next sentence. Everything runs locally: every
+sentence is transcribed by Whisper on the GPU (large-v3-turbo, a few tenths of a second on an
+RTX 4070 Super), and only sentences starting with "Jarvis" do something.
+
+| Say | Effect |
+|---|---|
+| Jarvis, pause / reprends / musique suivante / précédente | media control |
+| Jarvis, volume à 30 / monte le son / baisse le son de 20 / coupe le son | volume |
+| Jarvis, mets le casque / passe sur les AirPods / son sur les enceintes | audio output (AirPods get connected) |
+| Jarvis, ouvre Spotify / lance Assetto Corsa | opens an app from `voice.apps` |
+| Jarvis, verrouille l'ordi / quelle heure il est / capture d'écran | system |
+| Jarvis, active / désactive les gestes | hand gestures on / off |
+
+```bat
+python -m gesturedesk listen    # shows what Jarvis hears and understands, does nothing
+python -m gesturedesk jarvis    # voice only, without the camera
+python -m gesturedesk           # camera (audio switching) + voice
+```
+
+The microphone is Windows' default input, so it follows the audio switching (headset mic when
+wearing the headset). Answers use Windows' French voice (Settings > Time & language > Speech to
+install one). Commands are plain rules for now; anything not understood is reported, a later
+version can hand it to an LLM.
+
+## Hand gestures (off by default)
+
+The gestures and the fingertip cursor below work, but after several rounds of real tests they
+were not reliable enough for daily use, so they're off by default: `Ctrl+Alt+H`, or "Jarvis,
+active les gestes", turns them on.
+
 ## Features
 
 | Gesture | Effect (configurable in `config.yaml`) |
@@ -42,7 +75,10 @@ py -m venv .venv
 pip install -r requirements.txt
 ```
 
-The MediaPipe models (~15 MB) are downloaded automatically into `models/` on first launch.
+The MediaPipe models (~15 MB) are downloaded automatically into `models/` on first launch, the
+Whisper model (~1.6 GB) on the first voice start. The NVIDIA libraries Whisper needs come from pip
+(`nvidia-cublas-cu12`, `nvidia-cudnn-cu12`): no separate CUDA install. Without a usable GPU it
+falls back to a smaller model on the CPU.
 
 ## Getting started
 
