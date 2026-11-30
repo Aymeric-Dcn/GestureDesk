@@ -93,7 +93,7 @@ def app_run(monkeypatch):
     monkeypatch.setattr(A, "make_face_detector", lambda p: Face())
     monkeypatch.setattr(A, "Embedder", Emb)
     monkeypatch.setattr(A.cv2, "VideoCapture", lambda *a: Cap())
-    monkeypatch.setattr(A, "Mouse", lambda: NS(move=lambda x, y: None,
+    monkeypatch.setattr(A, "Mouse", lambda: NS(get=lambda: (960, 540), move=lambda x, y: None,
                                                press=lambda b: mouse_log.append(("press", b)),
                                                release=lambda b: mouse_log.append(("release", b)),
                                                scroll=lambda n: None))

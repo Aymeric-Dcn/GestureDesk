@@ -203,14 +203,24 @@ class GestureEngine:
 
 @dataclass
 class CursorController:
-    """Absolute cursor at the index tip + thumb trigger to click / drag.
+    """Cursor driven by the hand + thumb trigger to click / drag.
 
-    mouse: object with move(x, y), press(button), release(button), scroll(ticks)
+    relative=True (default): works like a touchpad. Only hand *movements* move the
+    cursor, with pointer acceleration: slow = precise, fast = crosses the screen.
+    Leaving cursor mode "lifts the finger", so you can reposition your hand and
+    scrolling never drags the cursor anywhere.
+    relative=False: absolute mapping of `region` of the webcam image to the screen.
+
+    mouse: object with get() -> (x, y), move(x, y), press(button), release(button), scroll(ticks)
     """
     mouse: object
     screen_w: int
     screen_h: int
-    region: tuple = (0.2, 0.15, 0.8, 0.75)   # webcam image area mapped to the screen (x0, y0, x1, y1)
+    relative: bool = True
+    anchor: str = "knuckle"                  # "knuckle" (index base, steady when clicking) or "tip"
+    speed: float = 2.5                       # relative: screen widths per image width at normal speed
+    accel: float = 1.5                       # relative: pointer acceleration
+    region: tuple = (0.2, 0.15, 0.8, 0.75)   # absolute: webcam image area mapped to the screen
     drag_delay: float = 0.35                 # trigger held longer than this -> drag and drop
     scroll_gain: float = 25.0                # wheel ticks per image height
     press_th: float = 0.38
@@ -218,6 +228,8 @@ class CursorController:
     filt: object = None
 
     pos: tuple = field(default=(0, 0), init=False)
+    _fpos: tuple = field(default=(0.0, 0.0), init=False)
+    _last: tuple | None = field(default=None, init=False)
     _btn: str | None = field(default=None, init=False)
     _pressed_at: float = field(default=0.0, init=False)
     _hist: deque = field(default_factory=lambda: deque(maxlen=8), init=False)
@@ -233,14 +245,46 @@ class CursorController:
         v = min(max((y - y0) / (y1 - y0), 0.0), 1.0)
         return u * (self.screen_w - 1), v * (self.screen_h - 1)
 
+    def _clamp(self, x, y):
+        return min(max(x, 0.0), self.screen_w - 1.0), min(max(y, 0.0), self.screen_h - 1.0)
+
+    def lift(self):
+        """Hand left cursor mode: the next movement starts from the current cursor position."""
+        self._last = None
+        self._hist.clear()
+        if self.filt:
+            self.filt.reset()
+
     def release_all(self):
         if self._btn:
             self.mouse.release(self._btn)
             self._btn = None
         self.trigger.down = False
         self._scroll_y = None
+        self.lift()
+
+    def _target(self, hand: HandFrame, t: float):
+        """Where the cursor should go for this frame (float screen coordinates)."""
+        i = INDEX_MCP if self.anchor == "knuckle" else INDEX_TIP
+        ax, ay = hand.pts[i][0] * self.screen_w, hand.pts[i][1] * self.screen_h
+        if not self.relative:
+            ax, ay = self._map(hand.pts[i][0], hand.pts[i][1])
         if self.filt:
-            self.filt.reset()
+            ax, ay = self.filt(ax, ay, t)
+        if not self.relative:
+            return ax, ay
+        if self._last is None:  # finger "touches the pad": no jump
+            self._last = (ax, ay, t)
+            self._fpos = tuple(map(float, self.mouse.get()))
+            return self._fpos
+        lx, ly, lt = self._last
+        self._last = (ax, ay, t)
+        dt = max(t - lt, 1e-3)
+        dx, dy = ax - lx, ay - ly
+        v = math.hypot(dx / self.screen_w, dy / self.screen_h) / dt   # image widths per second
+        gain = self.speed * min(max(0.4 + self.accel * v, 0.4), 3.0)
+        self._fpos = self._clamp(self._fpos[0] + dx * gain, self._fpos[1] + dy * gain)
+        return self._fpos
 
     def update(self, hand: HandFrame, mode: str, t: float, suppress_move=False):
         """mode: 'cursor' (left button) or 'scroll' (wheel + right button)."""
@@ -248,19 +292,19 @@ class CursorController:
 
         # --- position ---
         if mode == "cursor":
-            tx, ty = hand.pts[INDEX_TIP][0], hand.pts[INDEX_TIP][1]
-            sx, sy = self._map(tx, ty)
-            if self.filt:
-                sx, sy = self.filt(sx, sy, t)
+            sx, sy = self._target(hand, t)
             self._hist.append((t, sx, sy))
             # At the start of a click, freeze the cursor where it was before the press:
-            # lowering the thumb always moves the index a little.
+            # moving the thumb always moves the hand a little.
             frozen = self._btn and (t - self._pressed_at) < self.drag_delay
             if not frozen and not suppress_move:
                 self.pos = (int(sx), int(sy))
                 self.mouse.move(*self.pos)
+            elif frozen and self.relative:
+                self._fpos = tuple(map(float, self.pos))  # don't accumulate the jitter of the click
             self._scroll_y = None
         elif mode == "scroll":
+            self.lift()  # the cursor never moves while scrolling
             y = (hand.pts[INDEX_TIP][1] + hand.pts[MIDDLE_TIP][1]) / 2
             if self._scroll_y is not None and not self._btn:
                 self._scroll_acc += (self._scroll_y - y) * self.scroll_gain
@@ -277,6 +321,7 @@ class CursorController:
                 # go back ~80 ms to click where we were aiming
                 target = next((p for p in reversed(self._hist) if t - p[0] >= 0.08), self._hist[0])
                 self.pos = (int(target[1]), int(target[2]))
+                self._fpos = (float(target[1]), float(target[2]))
                 self.mouse.move(*self.pos)
             self.mouse.press(btn)
             self._btn, self._pressed_at = btn, t

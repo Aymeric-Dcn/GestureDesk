@@ -36,7 +36,10 @@ def make_hand(index=True, middle=False, ring=False, pinky=False, thumb_down=Fals
 
 class FakeMouse:
     def __init__(self):
-        self.log, self.pos = [], None
+        self.log, self.pos = [], (960, 540)
+
+    def get(self):
+        return self.pos
 
     def move(self, x, y):
         self.pos = (x, y)
@@ -71,7 +74,7 @@ def test_mode_tracker_debounce():
 
 def test_click_and_drag():
     mouse = FakeMouse()
-    c = CursorController(mouse, 1920, 1080)
+    c = CursorController(mouse, 1920, 1080, relative=False, anchor="tip")
     t = 0.0
     for _ in range(5):
         c.update(make_hand(), "cursor", t)
@@ -92,12 +95,49 @@ def test_click_and_drag():
 
 def test_cursor_mapping_covers_screen():
     mouse = FakeMouse()
-    c = CursorController(mouse, 1920, 1080, region=(0.2, 0.15, 0.8, 0.75))
+    c = CursorController(mouse, 1920, 1080, relative=False, anchor="tip", region=(0.2, 0.15, 0.8, 0.75))
     c.update(make_hand(dx=-0.4, dy=-0.4), "cursor", 0)
     assert mouse.pos == (0, 0)
     c.release_all()
     c.update(make_hand(dx=0.5, dy=0.5), "cursor", 1)
     assert mouse.pos == (1919, 1079)
+
+
+def test_relative_cursor_no_jump_and_acceleration():
+    mouse = FakeMouse()
+    c = CursorController(mouse, 1920, 1080)
+    c.update(make_hand(dx=0.3), "cursor", 0.0)
+    assert mouse.pos == (960, 540)                   # entering cursor mode: no jump
+    c.update(make_hand(dx=0.31), "cursor", 0.033)    # slow move
+    slow = mouse.pos[0] - 960
+    assert slow > 0
+    c.lift()
+    mouse.pos = (960, 540)
+    c.update(make_hand(dx=0.3), "cursor", 1.0)
+    c.update(make_hand(dx=0.40), "cursor", 1.033)    # 10x the distance in the same time
+    fast = mouse.pos[0] - 960
+    assert fast > 10 * slow                           # acceleration
+
+
+def test_relative_cursor_lift_and_clamp():
+    mouse = FakeMouse()
+    c = CursorController(mouse, 1920, 1080)
+    for i in range(20):
+        c.update(make_hand(dx=0.03 * i), "cursor", i * 0.033)
+    assert mouse.pos[0] == 1919                       # clamped to the screen
+    c.lift()                                          # hand goes back left without moving the cursor
+    c.update(make_hand(dx=-0.3), "cursor", 2.0)
+    assert mouse.pos[0] == 1919
+
+
+def test_scroll_never_moves_cursor():
+    mouse = FakeMouse()
+    c = CursorController(mouse, 1920, 1080)
+    c.update(make_hand(), "cursor", 0.0)
+    for i in range(10):
+        c.update(make_hand(middle=True, dy=0.03 * i), "scroll", 0.1 + i * 0.033)
+    c.update(make_hand(dy=0.3), "cursor", 1.0)         # back to cursor mode, hand much lower
+    assert mouse.pos == (960, 540)
 
 
 def test_scroll_and_right_click():

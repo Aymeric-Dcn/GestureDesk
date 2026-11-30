@@ -45,6 +45,9 @@ class Mouse:
     def __init__(self):
         self.m = MouseController()
 
+    def get(self):
+        return self.m.position
+
     def move(self, x, y):
         self.m.position = (x, y)
 

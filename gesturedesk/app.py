@@ -86,7 +86,9 @@ class App:
 
         cc = cfg["cursor"]
         self.cursor = CursorController(
-            mouse=Mouse(), screen_w=self.sw, screen_h=self.sh, region=tuple(cc["region"]),
+            mouse=Mouse(), screen_w=self.sw, screen_h=self.sh,
+            relative=cc.get("mode", "relative") == "relative", anchor=cc.get("anchor", "knuckle"),
+            speed=cc.get("speed", 2.5), accel=cc.get("accel", 1.5), region=tuple(cc["region"]),
             drag_delay=cc["drag_delay"], scroll_gain=cc["scroll_gain"],
             press_th=cc["trigger"]["press"], release_th=cc["trigger"]["release"],
             filt=OneEuro2D(**cc["smoothing"]))
@@ -271,6 +273,7 @@ class App:
                 else:
                     if self.cursor._btn or self.cursor.trigger.down:
                         self.cursor.release_all()
+                    self.cursor.lift()
                     events = self.engine.update(hand, t, allow=not self.app_disabled)
                     for e in events:
                         spec = self.actions.get(e)
@@ -305,8 +308,9 @@ class App:
     # ---------- HUD ----------
     def draw_hud(self, frame, hand, face, mode):
         h, w = frame.shape[:2]
-        x0, y0, x1, y1 = self.cfg["cursor"]["region"]
-        cv2.rectangle(frame, (int(x0 * w), int(y0 * h)), (int(x1 * w), int(y1 * h)), (90, 90, 90), 1)
+        if not self.cursor.relative:
+            x0, y0, x1, y1 = self.cfg["cursor"]["region"]
+            cv2.rectangle(frame, (int(x0 * w), int(y0 * h)), (int(x1 * w), int(y1 * h)), (90, 90, 90), 1)
         if face is not None:
             box, kps = face_geometry(face, w, h)
             bx, by, bw, bh = map(int, box)

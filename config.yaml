@@ -16,9 +16,13 @@ hand:
 
 cursor:
   enabled: true
-  # Area of the webcam image mapped to the whole screen (x0, y0, x1, y1, between 0 and 1).
-  # The smaller it is, the less you move your hand — but the more sensitive it gets.
-  region: [0.22, 0.15, 0.78, 0.70]
+  # relative: like a touchpad, small hand movements + pointer acceleration (recommended)
+  # absolute: `region` of the webcam image is mapped to the whole screen
+  mode: relative
+  anchor: knuckle     # knuckle (base of the index, steady when clicking) or tip
+  speed: 2.5          # relative: higher = less hand movement needed
+  accel: 1.5          # relative: higher = fast movements go further, slow ones stay precise
+  region: [0.22, 0.15, 0.78, 0.70]   # absolute only (x0, y0, x1, y1, between 0 and 1)
   smoothing: {min_cutoff: 1.2, beta: 0.015}   # One Euro filter
   trigger: {press: 0.38, release: 0.55}       # thumb trigger thresholds (see HUD gauge)
   drag_delay: 0.35
