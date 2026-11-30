@@ -89,7 +89,7 @@ class App:
             mouse=Mouse(), screen_w=self.sw, screen_h=self.sh,
             relative=cc.get("mode", "relative") == "relative", anchor=cc.get("anchor", "knuckle"),
             speed=cc.get("speed", 2.5), accel=cc.get("accel", 1.5), region=tuple(cc["region"]),
-            drag_delay=cc["drag_delay"], scroll_gain=cc["scroll_gain"],
+            drag_delay=cc["drag_delay"], scroll_gain=cc["scroll_gain"], click=cc.get("click", "pinch"),
             press_th=cc["trigger"]["press"], release_th=cc["trigger"]["release"],
             filt=OneEuro2D(**cc["smoothing"]))
         self.modes = ModeTracker()
@@ -235,7 +235,7 @@ class App:
         cap = open_camera(self.cfg)
         self.start_hotkeys()
         clock = Clock()
-        face, n, t_prev, win_open = None, 0, time.monotonic(), False
+        face, n, t_prev, win_open, mode = None, 0, time.monotonic(), False, "none"
         hk = self.cfg["hotkeys"]
         log(f"GestureDesk started — screen {self.sw}x{self.sh}. "
             f"{hk['toggle_armed']} = pause, {hk['toggle_preview']} = preview, {hk['quit']} = quit")
@@ -264,7 +264,8 @@ class App:
                         self.runner.run("away", self.cfg["presence"]["on_away"])
 
                 active = self.armed and not self.app_disabled
-                mode = self.modes.update(hand.raw_mode() if hand else "none")
+                held = self.cursor._btn or self.cursor.trigger.down
+                mode = self.modes.update(hand.raw_mode(keep=mode if held else None) if hand else "none")
                 shh = self.handle_shh(hand, face, t, active)
 
                 if active and hand and mode in ("cursor", "scroll") and self.cfg["cursor"]["enabled"]:
@@ -323,16 +324,16 @@ class App:
             for a, b in HAND_CONNECTIONS:
                 cv2.line(frame, pts[a], pts[b], col, 2)
             cv2.circle(frame, pts[INDEX_TIP], 7, (0, 0, 255) if self.cursor.trigger.down else col, -1)
-            tv = hand.trigger
+            tv = hand.click_value(self.cursor.click)
             cc = self.cfg["cursor"]["trigger"]
-            # trigger gauge: helps tuning press/release
+            # click gauge (pinch distance): helps tuning press/release
             bar = int(min(tv, 1.0) * 150)
             cv2.rectangle(frame, (10, h - 30), (160, h - 18), (60, 60, 60), -1)
             cv2.rectangle(frame, (10, h - 30), (10 + bar, h - 18),
                           (0, 0, 255) if self.cursor.trigger.down else (0, 200, 0), -1)
             for th in (cc["press"], cc["release"]):
                 cv2.line(frame, (10 + int(th * 150), h - 34), (10 + int(th * 150), h - 14), (255, 255, 255), 1)
-            cv2.putText(frame, f"trigger {tv:.2f}", (170, h - 18), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (255, 255, 255), 1)
+            cv2.putText(frame, f"{self.cursor.click} {tv:.2f}", (170, h - 18), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (255, 255, 255), 1)
             gname = f"{hand.gesture} {hand.gesture_score:.0%}"
         else:
             gname = "-"

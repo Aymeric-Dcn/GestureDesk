@@ -6,7 +6,7 @@ from gesturedesk.hand import CursorController, GestureEngine, HandFrame, ModeTra
 from gesturedesk.wearables import KnnClassifier, Presence, StableState
 
 
-def make_hand(index=True, middle=False, ring=False, pinky=False, thumb_down=False,
+def make_hand(index=True, middle=False, ring=False, pinky=False, thumb_down=False, pinch=False,
               dx=0.0, dy=0.0, gesture="None", score=0.9):
     """Synthetic hand (640x480 image, normalized coordinates)."""
     pts = [(0.0, 0.0, 0.0)] * 21
@@ -31,6 +31,9 @@ def make_hand(index=True, middle=False, ring=False, pinky=False, thumb_down=Fals
     pts[2] = (0.41 + dx, 0.70 + dy, 0)
     pts[3] = (0.39 + dx, 0.64 + dy, 0) if not thumb_down else (0.42 + dx, 0.62 + dy, 0)
     pts[4] = (0.36 + dx, 0.55 + dy, 0) if not thumb_down else (0.435 + dx, 0.585 + dy, 0)
+    if pinch:  # thumb tip touching the index tip
+        ix, iy, _ = pts[8]
+        pts[4] = (ix + 0.006, iy + 0.01, 0)
     return HandFrame(pts, "Right", gesture, score, 640, 480)
 
 
@@ -66,6 +69,19 @@ def test_trigger_values():
     assert up > 0.55 > 0.38 > down, (up, down)
 
 
+def test_pinch_values():
+    apart, pinched = make_hand().pinch, make_hand(pinch=True).pinch
+    assert apart > 0.45 > 0.30 > pinched, (apart, pinched)
+    assert make_hand(thumb_down=True).pinch > 0.45   # thumb resting on the index side is not a click
+
+
+def test_mode_kept_while_pinching():
+    curled = make_hand(index=False, pinch=True)
+    assert curled.raw_mode() == "none"
+    assert curled.raw_mode(keep="cursor") == "cursor"
+    assert make_hand(index=False, ring=True, pinky=True).raw_mode(keep="cursor") == "none"
+
+
 def test_mode_tracker_debounce():
     m = ModeTracker(frames=3)
     assert [m.update(x) for x in ["cursor", "none", "cursor", "cursor", "cursor"]][-1] == "cursor"
@@ -80,17 +96,38 @@ def test_click_and_drag():
         c.update(make_hand(), "cursor", t)
         t += 0.033
     pos_before = mouse.pos
-    c.update(make_hand(thumb_down=True, dx=0.01), "cursor", t)   # press (the hand moves a little)
+    c.update(make_hand(pinch=True, dx=0.01), "cursor", t)   # pinch (the hand moves a little)
     assert mouse.log[-1][:2] == ("press", "left")
     assert mouse.log[-1][2] == pos_before          # click where we were aiming, not shifted
     t += 0.1
-    c.update(make_hand(thumb_down=True, dx=0.01), "cursor", t)
+    c.update(make_hand(pinch=True, dx=0.01), "cursor", t)
     assert mouse.pos == pos_before                 # cursor frozen during the click
     t += 0.4
-    c.update(make_hand(thumb_down=True, dx=0.05), "cursor", t)
+    c.update(make_hand(pinch=True, dx=0.05), "cursor", t)
     assert mouse.pos != pos_before                 # held -> drag and drop
     c.update(make_hand(dx=0.05), "cursor", t + 0.03)
     assert mouse.log[-1][:2] == ("release", "left")
+
+
+def test_thumb_click_still_available():
+    mouse = FakeMouse()
+    c = CursorController(mouse, 1920, 1080, click="thumb", press_th=0.38, release_th=0.55)
+    c.update(make_hand(), "cursor", 0)
+    c.update(make_hand(thumb_down=True), "cursor", 0.033)
+    assert mouse.log[-1][:2] == ("press", "left")
+
+
+def test_relative_click_lands_where_aimed():
+    mouse = FakeMouse()
+    c = CursorController(mouse, 1920, 1080)
+    t = 0.0
+    for i in range(6):
+        c.update(make_hand(dx=0.005 * i), "cursor", t)
+        t += 0.033
+    aimed = mouse.pos
+    c.update(make_hand(pinch=True, dx=0.03), "cursor", t)    # hand jerks while pinching
+    assert mouse.log[-1][:2] == ("press", "left")
+    assert abs(mouse.log[-1][2][0] - aimed[0]) <= 40
 
 
 def test_cursor_mapping_covers_screen():
@@ -147,7 +184,7 @@ def test_scroll_and_right_click():
         c.update(make_hand(middle=True, dy=-0.02 * i), "scroll", i * 0.03)   # hand moving up
     ticks = sum(e[1] for e in mouse.log if e[0] == "scroll")
     assert ticks >= 3
-    c.update(make_hand(middle=True, thumb_down=True), "scroll", 1.0)
+    c.update(make_hand(middle=True, pinch=True), "scroll", 1.0)
     assert mouse.log[-1][:2] == ("press", "right")
 
 

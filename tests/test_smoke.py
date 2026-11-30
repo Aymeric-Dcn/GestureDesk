@@ -35,7 +35,7 @@ def _script(n):
     if n < 30:
         return make_hand(dx=0.001 * n)                                  # finger gun: cursor
     if n < 33:
-        return make_hand(thumb_down=True)                               # trigger: click
+        return make_hand(pinch=True)                                    # pinch: click
     if n < 60:
         return make_hand(index=False, gesture="Thumb_Up")               # thumb up held
     return make_hand(index=True, middle=True, ring=True, pinky=True, gesture="Open_Palm")

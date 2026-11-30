@@ -63,9 +63,17 @@ class HandFrame:
         }
 
     @property
+    def pinch(self):
+        """Thumb tip ↔ index tip distance (normalized). Small = pinched = click."""
+        return self.dist(THUMB_TIP, INDEX_TIP) / self.scale
+
+    @property
     def trigger(self):
-        """Thumb ↔ side of the index distance (normalized). Small = trigger pressed."""
+        """Thumb ↔ side of the index distance (normalized). Small = trigger pressed (click: thumb)."""
         return min(self.dist(THUMB_TIP, INDEX_MCP), self.dist(THUMB_TIP, INDEX_PIP)) / self.scale
+
+    def click_value(self, method="pinch"):
+        return self.pinch if method == "pinch" else self.trigger
 
     @property
     def palm(self):
@@ -73,9 +81,15 @@ class HandFrame:
         ys = [self.pts[i][1] for i in (WRIST, INDEX_MCP, MIDDLE_MCP, PINKY_MCP)]
         return sum(xs) / 4, sum(ys) / 4
 
-    def raw_mode(self):
+    def raw_mode(self, keep=None):
+        """keep: current mode while a button is held — pinching bends the index, which
+        must not end cursor mode in the middle of a click or a drag."""
         f = self.fingers
-        if f["index"] and not f["ring"] and not f["pinky"]:
+        if f["ring"] or f["pinky"]:
+            return "none"
+        if keep in ("cursor", "scroll"):
+            return keep
+        if f["index"]:
             return "scroll" if f["middle"] else "cursor"
         return "none"
 
@@ -203,7 +217,7 @@ class GestureEngine:
 
 @dataclass
 class CursorController:
-    """Cursor driven by the hand + thumb trigger to click / drag.
+    """Cursor driven by the hand + pinch (thumb + index) to click / drag.
 
     relative=True (default): works like a touchpad. Only hand *movements* move the
     cursor, with pointer acceleration: slow = precise, fast = crosses the screen.
@@ -221,10 +235,11 @@ class CursorController:
     speed: float = 2.5                       # relative: screen widths per image width at normal speed
     accel: float = 1.5                       # relative: pointer acceleration
     region: tuple = (0.2, 0.15, 0.8, 0.75)   # absolute: webcam image area mapped to the screen
-    drag_delay: float = 0.35                 # trigger held longer than this -> drag and drop
+    drag_delay: float = 0.35                 # pinch held longer than this -> drag and drop
+    click: str = "pinch"                     # "pinch" (thumb + index tips) or "thumb" (thumb against the index)
     scroll_gain: float = 25.0                # wheel ticks per image height
-    press_th: float = 0.38
-    release_th: float = 0.55
+    press_th: float = 0.30
+    release_th: float = 0.45
     filt: object = None
 
     pos: tuple = field(default=(0, 0), init=False)
@@ -288,14 +303,14 @@ class CursorController:
 
     def update(self, hand: HandFrame, mode: str, t: float, suppress_move=False):
         """mode: 'cursor' (left button) or 'scroll' (wheel + right button)."""
-        ev = self.trigger.update(hand.trigger)
+        ev = self.trigger.update(hand.click_value(self.click))
 
         # --- position ---
         if mode == "cursor":
             sx, sy = self._target(hand, t)
             self._hist.append((t, sx, sy))
             # At the start of a click, freeze the cursor where it was before the press:
-            # moving the thumb always moves the hand a little.
+            # pinching always moves the hand a little.
             frozen = self._btn and (t - self._pressed_at) < self.drag_delay
             if not frozen and not suppress_move:
                 self.pos = (int(sx), int(sy))

@@ -24,7 +24,8 @@ cursor:
   accel: 1.5          # relative: higher = fast movements go further, slow ones stay precise
   region: [0.22, 0.15, 0.78, 0.70]   # absolute only (x0, y0, x1, y1, between 0 and 1)
   smoothing: {min_cutoff: 1.2, beta: 0.015}   # One Euro filter
-  trigger: {press: 0.38, release: 0.55}       # thumb trigger thresholds (see HUD gauge)
+  click: pinch        # pinch: touch the thumb and index tips | thumb: lower the thumb against the index
+  trigger: {press: 0.30, release: 0.45}       # click thresholds (see the gauge at the bottom of the preview)
   drag_delay: 0.35
   scroll_gain: 25
 
