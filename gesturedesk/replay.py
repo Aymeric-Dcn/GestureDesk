@@ -84,6 +84,7 @@ def summarize(frames, cursor_kwargs: dict, screen=(1920, 1080)) -> dict:
     recenter = not c.relative            # like the app (recenter_on_start)
     dts = [b[0] - a[0] for a, b in zip(frames, frames[1:]) if b[0] > a[0]]
     still_jitter = []
+    cursor_frames = at_edge = 0
     for t, hand, _, _ in frames:
         keep = "cursor" if c.busy and mode == "cursor" else None
         new = modes.update(hand.raw_mode(keep=keep) if hand else "none")
@@ -95,6 +96,10 @@ def summarize(frames, cursor_kwargs: dict, screen=(1920, 1080)) -> dict:
                 recenter = False
             before = mouse.pos
             c.update(hand, mode, t)
+            if mode == "cursor":
+                cursor_frames += 1
+                x, y = mouse.pos
+                at_edge += x <= 0 or y <= 0 or x >= screen[0] - 1 or y >= screen[1] - 1
             # cursor movement while the knuckle barely moved = jitter
             if prev is not None and mode == "cursor":
                 k, kp = hand.pts[5], prev.pts[5]
@@ -114,6 +119,7 @@ def summarize(frames, cursor_kwargs: dict, screen=(1920, 1080)) -> dict:
         "hand_seen_%": round(100 * sum(1 for f in frames if f[1]) / max(len(frames), 1)),
         "mode_switches_per_s": round(switches / duration, 2) if duration else 0,
         "jitter_px_when_still": round(median(still_jitter), 1) if still_jitter else None,
+        "cursor_at_edge_%": round(100 * at_edge / cursor_frames) if cursor_frames else 0,
         "cursor_travel_px": round(sum(math.dist(a, b) for a, b in zip(mouse.moves, mouse.moves[1:]))),
         "clicks": mouse.clicks,
         "scroll_ticks": mouse.ticks,
@@ -124,7 +130,7 @@ def cursor_kwargs_from_config(cc: dict) -> dict:
     return dict(relative=cc.get("mode", "absolute") == "relative", anchor=cc.get("anchor", "knuckle"),
                 speed=cc.get("speed", 2.5), accel=cc.get("accel", 1.5), region=tuple(cc["region"]),
                 drag_delay=cc["drag_delay"], click=cc.get("click", "pinch"),
-                right_hold=cc.get("right_hold", 2.5),
+                right_hold=cc.get("right_hold", 2.5), follow=cc.get("follow", True),
                 press_th=cc["trigger"]["press"], release_th=cc["trigger"]["release"],
                 scroll_gain=cc["scroll_gain"], scroll_invert=cc.get("scroll_invert", True),
                 scroll_mode=cc.get("scroll_mode", "rate"), scroll_speed=cc.get("scroll_speed", 15.0),

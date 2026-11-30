@@ -105,6 +105,7 @@ class App:
             speed=cc.get("speed", 2.5), accel=cc.get("accel", 1.5), region=tuple(cc["region"]),
             drag_delay=cc["drag_delay"], scroll_gain=cc["scroll_gain"], click=cc.get("click", "pinch"),
             right_hold=cc.get("right_hold", 2.5), drag_move=cc.get("drag_move", 0.25),
+            follow=cc.get("follow", True),
             scroll_invert=cc.get("scroll_invert", True), scroll_mode=cc.get("scroll_mode", "rate"),
             scroll_speed=cc.get("scroll_speed", 15.0), scroll_deadzone=cc.get("scroll_deadzone", 0.02),
             press_th=cc["trigger"]["press"], release_th=cc["trigger"]["release"],

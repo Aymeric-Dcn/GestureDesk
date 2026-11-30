@@ -21,14 +21,14 @@ cursor:
   # relative: like a touchpad (moving the hand back also moves the cursor back)
   mode: absolute
   anchor: tip         # tip (follows the fingertip) or knuckle (base of the index, moves less)
-  # absolute: the zone (x0, y0, x1, y1, between 0 and 1). Smaller = smaller hand movements.
-  # 16 % x 10 % = the square drawn with the fingertip in a recorded session.
-  # Ctrl+Alt+C centres it on your hand; it's also centred on the hand at startup.
-  region: [0.42, 0.45, 0.58, 0.55]
+  # absolute: the zone (x0, y0, x1, y1, between 0 and 1). Smaller = smaller hand movements,
+  # but more jitter. Ctrl+Alt+C centres it on your hand; it's also centred at startup.
+  region: [0.39, 0.42, 0.61, 0.58]
   recenter_on_start: true
+  follow: true        # going past an edge drags the zone along (the hand drifts down when relaxed)
   speed: 2.5          # relative only
   accel: 1.5          # relative only
-  smoothing: {min_cutoff: 1.2, beta: 0.015}   # One Euro filter
+  smoothing: {min_cutoff: 0.8, beta: 0.015}   # One Euro filter (lower min_cutoff = steadier, more lag)
   click: pinch        # pinch: touch the thumb and index tips | thumb: lower the thumb against the index
   trigger: {press: 0.30, release: 0.45}       # click thresholds (see the gauge at the bottom of the preview)
   # pinch: short = left click (on release) | pinch and move the hand = drag | hold still = right click

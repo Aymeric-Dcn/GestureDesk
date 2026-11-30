@@ -444,10 +444,10 @@ def test_scroll_start_point_reset_between_scrolls():
     assert sum(e[1] for e in mouse.log if e[0] == "scroll") == 0
 
 
-def test_default_zone_matches_recorded_square():
+def test_zone_matches_recorded_square():
     # recorded session: the fingertip square spanned ~16 % x 10 % of the image
     mouse = FakeMouse()
-    c = CursorController(mouse, 1920, 1080)
+    c = CursorController(mouse, 1920, 1080, region=(0.42, 0.45, 0.58, 0.55), follow=False)
     c.recenter(make_hand())
     xs, ys = [], []
     for i, (dx, dy) in enumerate([(-0.08, -0.05), (0.08, -0.05), (0.08, 0.05), (-0.08, 0.05)]):
@@ -455,3 +455,21 @@ def test_default_zone_matches_recorded_square():
         c.update(make_hand(dx=dx, dy=dy), "cursor", float(i))
         xs.append(mouse.pos[0]); ys.append(mouse.pos[1])
     assert min(xs) <= 10 and max(xs) >= 1909 and min(ys) <= 10 and max(ys) >= 1069
+
+
+def test_zone_follows_the_finger_past_an_edge():
+    # recorded session: the hand drifted down-left and the cursor stayed pinned in the corner
+    mouse = FakeMouse()
+    c = CursorController(mouse, 1920, 1080, region=(0.4, 0.4, 0.6, 0.6))
+    c.recenter(make_hand())
+    c.update(make_hand(dx=-0.25, dy=0.2), "cursor", 0.0)        # far past the bottom-left corner
+    assert mouse.pos == (0, 1079)
+    c.lift()
+    c.update(make_hand(dx=-0.20, dy=0.15), "cursor", 1.0)       # coming back a little
+    assert mouse.pos[0] > 400 and mouse.pos[1] < 850            # back by 1/4 of the zone = 1/4 of the screen
+    fixed = CursorController(FakeMouse(), 1920, 1080, region=(0.4, 0.4, 0.6, 0.6), follow=False)
+    fixed.recenter(make_hand())
+    fixed.update(make_hand(dx=-0.25, dy=0.2), "cursor", 0.0)
+    fixed.lift()
+    fixed.update(make_hand(dx=-0.20, dy=0.15), "cursor", 1.0)
+    assert fixed.mouse.pos == (0, 1079)                         # without follow: still pinned

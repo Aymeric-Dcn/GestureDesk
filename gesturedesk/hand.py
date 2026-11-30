@@ -246,7 +246,8 @@ class CursorController:
     anchor: str = "tip"                      # "tip" (follows the fingertip) or "knuckle" (base of the index)
     speed: float = 2.5                       # relative: screen widths per image width at normal speed
     accel: float = 1.5                       # relative: pointer acceleration
-    region: tuple = (0.42, 0.45, 0.58, 0.55) # absolute: webcam image area mapped to the screen (16 % x 10 %)
+    region: tuple = (0.39, 0.42, 0.61, 0.58) # absolute: webcam image area mapped to the screen (22 % x 16 %)
+    follow: bool = True                      # absolute: a finger going past an edge drags the zone along
     drag_delay: float = 0.35                 # (thumb click only) held longer -> drag and drop
     right_hold: float = 2.5                  # pinch held still this long -> right click (0 = never)
     drag_move: float = 0.25                  # hand movement (in hand sizes) that turns a pinch into a drag
@@ -322,11 +323,23 @@ class CursorController:
         self.end_scroll()
         self.lift()
 
+    def _follow(self, x, y):
+        """The hand drifts (it slowly drops when relaxed): instead of pinning the cursor
+        to the edge, a finger going past an edge pushes the zone along with it, so
+        moving back brings the cursor back immediately."""
+        x0, y0, x1, y1 = self.region
+        dx = x - x1 if x > x1 else (x - x0 if x < x0 else 0.0)
+        dy = y - y1 if y > y1 else (y - y0 if y < y0 else 0.0)
+        if dx or dy:
+            self.region = (x0 + dx, y0 + dy, x1 + dx, y1 + dy)
+
     def _target(self, hand: HandFrame, t: float):
         """Where the cursor should go for this frame (float screen coordinates)."""
         i = INDEX_MCP if self.anchor == "knuckle" else INDEX_TIP
         ax, ay = hand.pts[i][0] * self.screen_w, hand.pts[i][1] * self.screen_h
         if not self.relative:
+            if self.follow and not self.busy_buttons:
+                self._follow(hand.pts[i][0], hand.pts[i][1])
             ax, ay = self._map(hand.pts[i][0], hand.pts[i][1])
         if self.filt:
             ax, ay = self.filt(ax, ay, t)
