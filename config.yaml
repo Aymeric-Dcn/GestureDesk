@@ -68,7 +68,7 @@ apps:
 audio:
   enabled: true
   check_every: 0.4        # seconds between two head checks
-  confirm: 2.5            # the state must be stable this long before switching
+  confirm: 1.5            # the state must be stable this long before switching
   min_conf: 0.6
   exclude: ["Hands-Free", "Mains libres"]   # skips the terrible Bluetooth hands-free profile of AirPods
   release_bluetooth: true # disconnect the AirPods when you take them off (they go back to the phone)
