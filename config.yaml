@@ -6,8 +6,8 @@
 
 camera:
   index: 0            # 0 = default webcam
-  width: 640
-  height: 480
+  width: 1280         # 720p: an ear is ~2x more pixels than in 480p (AirPods detection)
+  height: 720
   fps: 30
 
 hand:
