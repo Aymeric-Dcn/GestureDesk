@@ -268,3 +268,8 @@ def test_knn_scores_sum_to_one():
     s = k.scores(np.array([1, 0], np.float32))
     assert set(s) == {"a", "b"} and abs(sum(s.values()) - 1) < 1e-6 and s["a"] > s["b"]
     assert k.predict(np.array([1, 0], np.float32))[0] == "a"
+
+
+def test_index_up():
+    assert make_hand().index_up
+    assert not make_hand(index=False).index_up

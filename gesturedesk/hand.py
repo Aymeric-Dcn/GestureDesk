@@ -76,6 +76,11 @@ class HandFrame:
         return self.pinch if method == "pinch" else self.trigger
 
     @property
+    def index_up(self):
+        """Index pointing upwards (tip above its middle joint, itself above the knuckle)."""
+        return self.pts[INDEX_TIP][1] < self.pts[INDEX_PIP][1] < self.pts[INDEX_MCP][1]
+
+    @property
     def palm(self):
         xs = [self.pts[i][0] for i in (WRIST, INDEX_MCP, MIDDLE_MCP, PINKY_MCP)]
         ys = [self.pts[i][1] for i in (WRIST, INDEX_MCP, MIDDLE_MCP, PINKY_MCP)]

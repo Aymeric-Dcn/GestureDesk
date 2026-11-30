@@ -217,11 +217,12 @@ class App:
             return False
         box, kps = face_geometry(face, hand.w, hand.h)
         tx, ty = hand.pts[INDEX_TIP][0] * hand.w, hand.pts[INDEX_TIP][1] * hand.h
-        return math.dist((tx, ty), kps[KP_MOUTH]) < 0.35 * box[2]
+        return math.dist((tx, ty), kps[KP_MOUTH]) < 0.25 * box[2]
 
     def handle_shh(self, hand, face, t, active):
         spec = self.actions.get("shh")
-        if not (active and spec and hand and hand.raw_mode() == "cursor" and self.near_mouth(hand, face)):
+        if not (active and spec and hand and hand.raw_mode() == "cursor" and hand.index_up
+                and self.near_mouth(hand, face)):
             self.shh_since, self.shh_fired = None, False
             return False
         if self.shh_since is None:

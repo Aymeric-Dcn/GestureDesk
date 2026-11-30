@@ -51,7 +51,7 @@ actions:
   swipe_left:  {keys: media_previous}
   swipe_up:    {keys: "win+tab"}
   swipe_down:  {keys: "win+d"}
-  shh:         {keys: media_volume_mute, hold: 0.5}  # 🤫
+  shh:         {keys: media_volume_mute, hold: 0.8}  # 🤫 index straight up on the lips
 
 # Per-app profiles (foreground .exe name, case-insensitive).
 #   disable: true      -> gestures and cursor off (automatic audio keeps working)
