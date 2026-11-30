@@ -111,6 +111,7 @@ def app_run(monkeypatch, tmp_path):
     cfg = load_config(A.ROOT / "config.yaml")
     cfg["preview"] = False
     cfg["gestures"]["enabled"] = True   # the smoke test exercises the gestures too
+    cfg["voice"]["enabled"] = False     # no microphone here
     cfg["record"] = str(tmp_path / "session.csv")   # also exercises the recorder
     app = A.App(cfg, {"gesture": "x", "face": "y", "embedder": "z"})
     app.start_hotkeys = lambda: None

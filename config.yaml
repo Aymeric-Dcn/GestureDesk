@@ -116,6 +116,24 @@ presence:
   away_after: 45          # seconds without a face
   on_away: {builtin: lock}
 
+voice:
+  enabled: true           # "Jarvis, ..." — needs the voice packages (requirements.txt)
+  wake: jarvis
+  model: large-v3-turbo   # Whisper model: large-v3-turbo (GPU), small (CPU)
+  device: auto            # auto (GPU if available) | cuda | cpu
+  language: fr
+  speak: true             # spoken answers (Windows voice)
+  follow_up: 6            # after "Jarvis ?" alone, seconds to say the command
+  vad: 2                  # voice detector aggressiveness 0-3 (higher = ignores more noise)
+  # "Jarvis, ouvre <name>": name -> command
+  apps:
+    spotify: "start spotify:"
+    discord: "start discord:"
+    steam: "start steam:"
+    chrome: "start chrome"
+    explorateur: "start explorer"
+    assetto corsa: "start steam://rungameid/244210"
+
 hotkeys:
   toggle_armed: "<ctrl>+<alt>+g"
   toggle_preview: "<ctrl>+<alt>+p"

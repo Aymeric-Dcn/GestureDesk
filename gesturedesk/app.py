@@ -183,6 +183,29 @@ class App:
         """Hotkey: the cursor zone is centred on where the hand is (or will be next)."""
         self.recenter_pending = True
 
+    def start_voice(self):
+        """Voice assistant in the background (Whisper loads in a few seconds)."""
+        vcfg = self.cfg.get("voice") or {}
+        if not vcfg.get("enabled"):
+            return
+
+        def boot():
+            try:
+                from .voice.run import start_voice
+                switcher = self.audio
+                if switcher is None and IS_WIN:
+                    from . import audio_win
+                    switcher = AudioSwitcher(audio_win, self.cfg["audio"], log=log)
+                start_voice(vcfg, log=log, runner=self.runner, switcher=switcher,
+                            hooks={"gestures": self.toggle_gestures, "lock": lock_workstation})
+            except ImportError as e:
+                log(f"[voice] not available ({e.name} missing): pip install -r requirements.txt")
+            except Exception as e:
+                log(f"[voice] could not start: {e}")
+
+        import threading
+        threading.Thread(target=boot, daemon=True, name="voice-boot").start()
+
     def start_hotkeys(self):
         from pynput import keyboard
         hk = self.cfg["hotkeys"]
@@ -295,6 +318,7 @@ class App:
     def run(self):
         cap = open_camera(self.cfg)
         self.start_hotkeys()
+        self.start_voice()
         clock = Clock()
         face, n, t_prev, win_open, mode = None, 0, time.monotonic(), False, "none"
         hk = self.cfg["hotkeys"]

@@ -5,6 +5,8 @@
     --record session.csv    record the session (hand landmarks, modes, cursor) for tuning
     replay session.csv      stats of a recorded session with the current config
     camtest                 raw webcam frame rate per resolution / format (no processing)
+    listen                  voice test: shows what Jarvis hears and understands, does nothing
+    jarvis                  voice assistant only (no camera)
 """
 import argparse
 from pathlib import Path
@@ -15,7 +17,7 @@ from .models import ROOT, ensure_models
 
 def main():
     ap = argparse.ArgumentParser(prog="gesturedesk", description="Control your PC with your webcam")
-    ap.add_argument("command", nargs="?", default="run", choices=["run", "calibrate", "devices", "bt", "replay", "camtest"])
+    ap.add_argument("command", nargs="?", default="run", choices=["run", "calibrate", "devices", "bt", "replay", "camtest", "listen", "jarvis"])
     ap.add_argument("args", nargs="*", help="bt: connect|disconnect NAME — replay: FILE.csv")
     ap.add_argument("--record", metavar="FILE.csv", help="record the session for tuning")
     ap.add_argument("--config", default=str(ROOT / "config.yaml"))
@@ -23,6 +25,30 @@ def main():
     cfg = load_config(Path(args.config))
     if args.record:
         cfg["record"] = args.record
+
+    if args.command in ("listen", "jarvis"):
+        import time
+        from .voice.run import start_voice
+        vcfg = dict(cfg.get("voice") or {})
+        runner = switcher = None
+        hooks = {}
+        if args.command == "jarvis":
+            from .actions import ActionRunner, lock_workstation
+            runner = ActionRunner()
+            hooks = {"lock": lock_workstation}
+            try:
+                from . import audio_win
+                from .audio import AudioSwitcher
+                switcher = AudioSwitcher(audio_win, cfg["audio"])
+            except ImportError:
+                pass
+        start_voice(vcfg, runner=runner, switcher=switcher, hooks=hooks, dry_run=args.command == "listen")
+        print("Ctrl+C to quit")
+        try:
+            while True:
+                time.sleep(1)
+        except KeyboardInterrupt:
+            return
 
     if args.command == "camtest":
         from .camtest import run

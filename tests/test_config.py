@@ -18,3 +18,12 @@ def test_duplicate_section_is_an_error(tmp_path):
     p.write_text("cursor:\n  mode: absolute\nhand: {}\ncursor:\n  mode: relative\n", encoding="utf-8")
     with pytest.raises(yaml.YAMLError, match="duplicate key 'cursor'.*line 4.*line 1"):
         load_config(p)
+
+
+def test_voice_config_apps_are_reachable_by_voice():
+    from gesturedesk.voice.intents import parse
+    cfg = load_config(ROOT / "config.yaml")["voice"]
+    assert cfg["wake"] == "jarvis"
+    for app in cfg["apps"]:
+        it = parse(f"ouvre {app}", apps=cfg["apps"])
+        assert it.name == "open_app" and it.args["app"] == app, app
