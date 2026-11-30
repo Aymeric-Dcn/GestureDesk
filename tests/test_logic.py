@@ -176,3 +176,13 @@ def test_one_euro_smooths():
     rng = np.random.default_rng(1)
     out = [f(100 + rng.normal(scale=5), 100, i / 30)[0] for i in range(60)]
     assert np.std(out[20:]) < 3
+
+
+def test_knn_scores_sum_to_one():
+    k = KnnClassifier(k=3)
+    for v, l in [([1, 0], "a"), ([0.9, 0.1], "a"), ([0, 1], "b")]:
+        v = np.array(v, np.float32)
+        k.add(v / np.linalg.norm(v), l)
+    s = k.scores(np.array([1, 0], np.float32))
+    assert set(s) == {"a", "b"} and abs(sum(s.values()) - 1) < 1e-6 and s["a"] > s["b"]
+    assert k.predict(np.array([1, 0], np.float32))[0] == "a"

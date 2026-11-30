@@ -95,16 +95,24 @@ class KnnClassifier:
     def counts(self):
         return Counter(self.y)
 
-    def predict(self, feat):
+    def scores(self, feat) -> dict:
+        """Share of the k nearest neighbours' votes for each label (sums to 1)."""
         if not self.ready:
-            return None, 0.0
+            return {}
         sims = self.X @ feat
         idx = np.argsort(-sims)[: self.k]
         votes = Counter()
         for i in idx:
             votes[self.y[i]] += (float(sims[i]) + 1.0) / 2.0  # similarity mapped to [0, 1]
-        label, score = votes.most_common(1)[0]
-        return label, score / (sum(votes.values()) + 1e-9)
+        total = sum(votes.values()) + 1e-9
+        return {label: v / total for label, v in votes.items()}
+
+    def predict(self, feat):
+        s = self.scores(feat)
+        if not s:
+            return None, 0.0
+        label = max(s, key=s.get)
+        return label, s[label]
 
     def save(self, path):
         Path(path).parent.mkdir(parents=True, exist_ok=True)
