@@ -95,11 +95,13 @@ class Embedder:
         return f / (np.linalg.norm(f) + 1e-9)
 
 
-class KnnClassifier:
-    def __init__(self, k=7):
-        self.k = k
+class _Samples:
+    """Recorded (feature, label) samples, shared by the classifiers."""
+
+    def __init__(self):
         self.X = np.zeros((0, 0), np.float32)
         self.y: list[str] = []
+        self.stale = False
 
     @property
     def ready(self):
@@ -108,21 +110,10 @@ class KnnClassifier:
     def add(self, feat, label):
         self.X = feat[None] if self.X.size == 0 else np.vstack([self.X, feat])
         self.y.append(label)
+        self._dirty = True
 
     def counts(self):
         return Counter(self.y)
-
-    def scores(self, feat) -> dict:
-        """Share of the k nearest neighbours' votes for each label (sums to 1)."""
-        if not self.ready:
-            return {}
-        sims = self.X @ feat
-        idx = np.argsort(-sims)[: self.k]
-        votes = Counter()
-        for i in idx:
-            votes[self.y[i]] += (float(sims[i]) + 1.0) / 2.0  # similarity mapped to [0, 1]
-        total = sum(votes.values()) + 1e-9
-        return {label: v / total for label, v in votes.items()}
 
     def predict(self, feat):
         s = self.scores(feat)
@@ -138,7 +129,6 @@ class KnnClassifier:
     @classmethod
     def load(cls, path, **kw):
         c = cls(**kw)
-        c.stale = False
         if Path(path).exists():
             d = np.load(path)
             version = int(d["version"]) if "version" in d else 1
@@ -148,6 +138,144 @@ class KnnClassifier:
             for x, y in zip(d["X"].astype(np.float32), d["y"]):
                 c.add(x, str(y))
         return c
+
+    def cross_validate(self, folds=5, seed=0):
+        """Accuracy and confusion {(true, predicted): n} with k-fold cross-validation."""
+        n = len(self.y)
+        idx = np.random.default_rng(seed).permutation(n)
+        conf, ok = Counter(), 0
+        for f in range(folds):
+            test = idx[f::folds]
+            train = np.setdiff1d(idx, test)
+            m = type(self)(**self._params())
+            for i in train:
+                m.add(self.X[i], self.y[i])
+            if not m.ready:
+                continue
+            for i in test:
+                pred = m.predict(self.X[i])[0]
+                conf[(self.y[i], pred)] += 1
+                ok += pred == self.y[i]
+        return ok / max(sum(conf.values()), 1), conf
+
+
+class KnnClassifier(_Samples):
+    """k nearest neighbours on cosine similarity: simple, but every dimension counts equally."""
+
+    def __init__(self, k=7):
+        super().__init__()
+        self.k = k
+
+    def _params(self):
+        return {"k": self.k}
+
+    def scores(self, feat) -> dict:
+        """Share of the k nearest neighbours' votes for each label (sums to 1)."""
+        if not self.ready:
+            return {}
+        sims = self.X @ feat
+        idx = np.argsort(-sims)[: self.k]
+        votes = Counter()
+        for i in idx:
+            votes[self.y[i]] += (float(sims[i]) + 1.0) / 2.0  # similarity mapped to [0, 1]
+        total = sum(votes.values()) + 1e-9
+        return {label: v / total for label, v in votes.items()}
+
+
+class LinearClassifier(_Samples):
+    """Feature selection + softmax regression, trained on your samples.
+
+    Unlike k-NN it learns *which* features matter (the ears, the white pixels)
+    and ignores what varies for other reasons (hair, lighting, background):
+    1. keep the k most discriminant features (Fisher score: spread of the class
+       means / spread within the classes). With ~3000 features and ~200 samples,
+       a classifier on everything would learn the noise;
+    2. k is picked automatically by an inner cross-validation;
+    3. softmax regression on those features, classes balanced so recording more
+       of one state does not bias it.
+    """
+
+    K_CANDIDATES = (4, 8, 16, 32, 64, 128)
+
+    def __init__(self, l2=0.01, iters=800, lr=0.5, top_k=None):
+        super().__init__()
+        self.l2, self.iters, self.lr, self.top_k = l2, iters, lr, top_k
+        self._dirty = True
+
+    def _params(self):
+        return {"l2": self.l2, "iters": self.iters, "lr": self.lr, "top_k": self.top_k}
+
+    @staticmethod
+    def _fisher_order(X, yi, c):
+        means = np.stack([X[yi == k].mean(0) for k in range(c)])
+        within = np.mean([X[yi == k].var(0) for k in range(c)], axis=0) + 1e-9
+        return np.argsort(-(means.var(0) / within))
+
+    def _train(self, X, yi, c):
+        mu, sd = X.mean(0), X.std(0) + 1e-6
+        Xs = (X - mu) / sd
+        n, d = Xs.shape
+        Y = np.eye(c)[yi]
+        w = (1.0 / np.bincount(yi, minlength=c))[yi]
+        w = w / w.sum()                                   # balanced sample weights
+        W, b = np.zeros((d, c)), np.zeros(c)
+        for _ in range(self.iters):
+            z = Xs @ W + b
+            z -= z.max(1, keepdims=True)
+            P = np.exp(z)
+            P /= P.sum(1, keepdims=True)
+            G = (P - Y) * w[:, None]
+            W -= self.lr * (Xs.T @ G + self.l2 * W / n)
+            b -= self.lr * G.sum(0)
+        return mu, sd, W, b
+
+    @staticmethod
+    def _logits(model, X):
+        mu, sd, W, b = model
+        return ((X - mu) / sd) @ W + b
+
+    def _pick_k(self, X, yi, c, folds=3):
+        ks = [k for k in self.K_CANDIDATES if k <= X.shape[1]] or [X.shape[1]]
+        if min(np.bincount(yi, minlength=c)) < folds:
+            return ks[0]
+        idx = np.random.default_rng(0).permutation(len(yi))
+        best_k, best_acc = ks[0], -1.0
+        for k in ks:
+            ok = 0
+            for f in range(folds):
+                te = idx[f::folds]
+                tr = np.setdiff1d(idx, te)
+                if len(set(yi[tr])) < c:
+                    continue
+                order = self._fisher_order(X[tr], yi[tr], c)[:k]
+                model = self._train(X[tr][:, order], yi[tr], c)
+                ok += int((self._logits(model, X[te][:, order]).argmax(1) == yi[te]).sum())
+            if ok > best_acc:          # ties keep the smaller k
+                best_k, best_acc = k, ok
+        return best_k
+
+    def fit(self):
+        self.classes = sorted(set(self.y))
+        X = self.X.astype(np.float64)
+        c = len(self.classes)
+        yi = np.array([self.classes.index(l) for l in self.y])
+        self.k_used = self.top_k or self._pick_k(X, yi, c)
+        self.keep = self._fisher_order(X, yi, c)[: self.k_used]
+        self.model = self._train(X[:, self.keep], yi, c)
+        self._dirty = False
+
+    def scores(self, feat) -> dict:
+        if not self.ready:
+            return {}
+        if self._dirty:
+            self.fit()
+        z = self._logits(self.model, np.asarray(feat, np.float64)[self.keep])
+        p = np.exp(z - z.max())
+        p /= p.sum()
+        return {l: float(v) for l, v in zip(self.classes, p)}
+
+
+CLASSIFIERS = {"linear": LinearClassifier, "knn": KnnClassifier}
 
 
 class StableState:

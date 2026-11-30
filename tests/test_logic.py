@@ -298,3 +298,44 @@ def test_samples_from_older_feature_version_are_ignored(tmp_path):
     k2.save(tmp_path / "new.npz")
     k3 = KnnClassifier.load(tmp_path / "new.npz")
     assert not k3.stale and k3.ready
+
+
+def _hidden_signal_dataset(n=40, d=300, seed=0):
+    """3 states told apart by 4 small 'ear' dims, buried under big nuisance variations
+    (hair, lighting, background) shared by every state."""
+    rng = np.random.default_rng(seed)
+    X, y = [], []
+    for label, sig in (("none", 0.0), ("airpods", 1.0), ("headset", 3.0)):
+        for _ in range(n):
+            v = rng.normal(scale=3.0, size=d)            # nuisance
+            v[:4] = sig + rng.normal(scale=0.3, size=4)  # the actual signal
+            X.append((v / np.linalg.norm(v)).astype(np.float32))
+            y.append(label)
+    return X, y
+
+
+def test_linear_beats_knn_when_signal_is_small():
+    from gesturedesk.wearables import LinearClassifier
+    X, y = _hidden_signal_dataset()
+    knn, lin = KnnClassifier(), LinearClassifier()
+    for x, l in zip(X, y):
+        knn.add(x, l)
+        lin.add(x, l)
+    acc_knn, _ = knn.cross_validate()
+    acc_lin, conf = lin.cross_validate()
+    assert acc_lin > 0.9 and acc_lin > acc_knn + 0.2, (acc_lin, acc_knn)
+    assert conf[("none", "airpods")] <= 2
+
+
+def test_linear_scores_and_roundtrip(tmp_path):
+    from gesturedesk.wearables import LinearClassifier
+    X, y = _hidden_signal_dataset(n=15)
+    lin = LinearClassifier()
+    for x, l in zip(X, y):
+        lin.add(x, l)
+    s = lin.scores(X[0])
+    assert set(s) == {"none", "airpods", "headset"} and abs(sum(s.values()) - 1) < 1e-6
+    assert max(s, key=s.get) == "none"
+    lin.save(tmp_path / "s.npz")
+    lin2 = LinearClassifier.load(tmp_path / "s.npz")
+    assert lin2.predict(X[-1])[0] == "headset"
