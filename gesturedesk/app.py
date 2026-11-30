@@ -104,6 +104,7 @@ class App:
             relative=cc.get("mode", "absolute") == "relative", anchor=cc.get("anchor", "knuckle"),
             speed=cc.get("speed", 2.5), accel=cc.get("accel", 1.5), region=tuple(cc["region"]),
             drag_delay=cc["drag_delay"], scroll_gain=cc["scroll_gain"], click=cc.get("click", "pinch"),
+            right_hold=cc.get("right_hold", 2.5), drag_move=cc.get("drag_move", 0.25),
             scroll_invert=cc.get("scroll_invert", True), scroll_mode=cc.get("scroll_mode", "rate"),
             scroll_speed=cc.get("scroll_speed", 15.0), scroll_deadzone=cc.get("scroll_deadzone", 0.02),
             press_th=cc["trigger"]["press"], release_th=cc["trigger"]["release"],
@@ -318,8 +319,8 @@ class App:
                         self.runner.run("away", self.cfg["presence"]["on_away"])
 
                 active = self.armed and not self.app_disabled
-                held = self.cursor._btn or self.cursor.trigger.down
-                mode = self.modes.update(hand.raw_mode(keep=mode if held else None) if hand else "none")
+                keep = "cursor" if self.cursor.busy and mode == "cursor" else None
+                mode = self.modes.update(hand.raw_mode(keep=keep) if hand else "none")
                 shh = self.handle_shh(hand, face, t, active)
 
                 on_face = self.over_face(hand, face)
@@ -327,7 +328,7 @@ class App:
                     region = self.cursor.recenter(hand)
                     self.recenter_pending = False
                     log(f"[cursor] zone centred on your hand: region: {list(region)}")
-                if active and hand and mode in ("cursor", "scroll") and on_face and not self.cursor._btn:
+                if active and hand and mode in ("cursor", "scroll") and on_face and not self.cursor.busy:
                     self.cursor.lift()  # frozen while the hand is in front of the face
                     self.cursor.end_scroll()
                     self.engine.reset()
@@ -335,7 +336,7 @@ class App:
                     self.cursor.update(hand, mode, t, suppress_move=shh)
                     self.engine.reset()
                 else:
-                    if self.cursor._btn or self.cursor.trigger.down:
+                    if self.cursor.busy:
                         self.cursor.release_all()
                     self.cursor.lift()
                     self.cursor.end_scroll()

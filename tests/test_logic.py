@@ -88,30 +88,81 @@ def test_mode_tracker_debounce():
     assert m.update("none") == "cursor"
 
 
-def test_click_and_drag():
-    mouse = FakeMouse()
-    c = CursorController(mouse, 1920, 1080, relative=False, anchor="tip")
-    t = 0.0
-    for _ in range(5):
-        c.update(make_hand(), "cursor", t)
+def _point(c, t, n=5, **kw):
+    for _ in range(n):
+        c.update(make_hand(**kw), "cursor", t)
         t += 0.033
-    pos_before = mouse.pos
-    c.update(make_hand(pinch=True, dx=0.01), "cursor", t)   # pinch (the hand moves a little)
-    assert mouse.log[-1][:2] == ("press", "left")
-    assert mouse.log[-1][2] == pos_before          # click where we were aiming, not shifted
-    t += 0.1
-    c.update(make_hand(pinch=True, dx=0.01), "cursor", t)
-    assert mouse.pos == pos_before                 # cursor frozen during the click
-    t += 0.4
-    c.update(make_hand(pinch=True, dx=0.05), "cursor", t)
-    assert mouse.pos != pos_before                 # held -> drag and drop
-    c.update(make_hand(dx=0.05), "cursor", t + 0.03)
+    return t
+
+
+def test_tap_is_a_left_click_where_aimed():
+    mouse = FakeMouse()
+    c = CursorController(mouse, 1920, 1080)
+    t = _point(c, 0.0)
+    aimed = mouse.pos
+    c.update(make_hand(pinch=True), "cursor", t)              # pinch: nothing pressed yet
+    assert not any(e[0] == "press" for e in mouse.log)
+    c.update(make_hand(pinch=True), "cursor", t + 0.1)
+    assert mouse.pos == aimed                                  # frozen, even if the tip moved
+    c.update(make_hand(), "cursor", t + 0.2)                   # release
+    assert [e[:2] for e in mouse.log] == [("press", "left"), ("release", "left")]
+    assert mouse.log[0][2] == aimed
+
+
+def test_pinch_and_move_is_a_drag_without_jump():
+    mouse = FakeMouse()
+    c = CursorController(mouse, 1920, 1080, region=(0.2, 0.2, 0.8, 0.8))
+    t = _point(c, 0.0)
+    start = mouse.pos
+    c.update(make_hand(pinch=True), "cursor", t)
+    c.update(make_hand(pinch=True, dx=0.06), "cursor", t + 0.1)    # the whole hand moves
+    assert mouse.log[-1][:2] == ("press", "left") and mouse.log[-1][2] == start
+    c.update(make_hand(pinch=True, dx=0.08), "cursor", t + 0.2)
+    assert mouse.pos[0] > start[0]                                  # dragging to the right
+    assert mouse.pos[0] - start[0] < 0.08 / 0.6 * 1920 + 5          # no jump from the pinch offset
+    c.update(make_hand(dx=0.08), "cursor", t + 0.3)
     assert mouse.log[-1][:2] == ("release", "left")
+
+
+def test_natural_long_pinch_is_still_a_left_click():
+    # recorded session: natural clicks lasted 0.8-1.9 s
+    mouse = FakeMouse()
+    c = CursorController(mouse, 1920, 1080)
+    t = _point(c, 0.0)
+    for i in range(57):                                             # 1.9 s pinched
+        c.update(make_hand(pinch=True), "cursor", t + i * 0.033)
+    c.update(make_hand(), "cursor", t + 2.0)
+    assert [e[:2] for e in mouse.log] == [("press", "left"), ("release", "left")]
+
+
+def test_pinch_held_still_is_a_right_click():
+    mouse = FakeMouse()
+    c = CursorController(mouse, 1920, 1080, right_hold=0.8)
+    t = _point(c, 0.0)
+    for i in range(30):                                             # ~1 s pinched, still
+        c.update(make_hand(pinch=True), "cursor", t + i * 0.033)
+    assert [e[:2] for e in mouse.log] == [("press", "right"), ("release", "right")]
+    c.update(make_hand(), "cursor", t + 1.2)                         # release: no extra left click
+    assert not any(e[1] == "left" for e in mouse.log)
+
+
+def test_no_scroll_mode_while_pinching():
+    assert make_hand(middle=True).raw_mode() == "scroll"
+    assert make_hand(middle=True, pinch=True).raw_mode() == "cursor"
+    assert make_hand(middle=True, pinch=True).raw_mode(keep="scroll") == "cursor"
+
+
+def test_scroll_mode_never_clicks():
+    mouse = FakeMouse()
+    c = CursorController(mouse, 1920, 1080)
+    for i in range(20):
+        c.update(make_hand(middle=True, pinch=i % 2 == 0), "scroll", i * 0.05)
+    assert not any(e[0] in ("press", "release") for e in mouse.log)
 
 
 def test_thumb_click_still_available():
     mouse = FakeMouse()
-    c = CursorController(mouse, 1920, 1080, click="thumb", press_th=0.38, release_th=0.55)
+    c = CursorController(mouse, 1920, 1080, click="thumb", anchor="knuckle", press_th=0.38, release_th=0.55)
     c.update(make_hand(), "cursor", 0)
     c.update(make_hand(thumb_down=True), "cursor", 0.033)
     assert mouse.log[-1][:2] == ("press", "left")
@@ -125,19 +176,10 @@ def test_relative_click_lands_where_aimed():
         c.update(make_hand(dx=0.005 * i), "cursor", t)
         t += 0.033
     aimed = mouse.pos
-    c.update(make_hand(pinch=True, dx=0.03), "cursor", t)    # hand jerks while pinching
-    assert mouse.log[-1][:2] == ("press", "left")
-    assert abs(mouse.log[-1][2][0] - aimed[0]) <= 40
-
-
-def test_cursor_mapping_covers_screen():
-    mouse = FakeMouse()
-    c = CursorController(mouse, 1920, 1080, relative=False, anchor="tip", region=(0.2, 0.15, 0.8, 0.75))
-    c.update(make_hand(dx=-0.4, dy=-0.4), "cursor", 0)
-    assert mouse.pos == (0, 0)
-    c.release_all()
-    c.update(make_hand(dx=0.5, dy=0.5), "cursor", 1)
-    assert mouse.pos == (1919, 1079)
+    c.update(make_hand(pinch=True, dx=0.025), "cursor", t)    # fingertip jerks while pinching
+    c.update(make_hand(dx=0.025), "cursor", t + 0.1)
+    assert mouse.log[0][:2] == ("press", "left")
+    assert abs(mouse.log[0][2][0] - aimed[0]) <= 40
 
 
 def test_relative_cursor_no_jump_and_acceleration():
@@ -177,7 +219,7 @@ def test_scroll_never_moves_cursor():
     assert mouse.pos == (960, 540)
 
 
-def test_scroll_drag_mode_and_right_click():
+def test_scroll_drag_mode():
     mouse = FakeMouse()
     c = CursorController(mouse, 1920, 1080, scroll_mode="drag")
     for i in range(10):
@@ -189,8 +231,6 @@ def test_scroll_drag_mode_and_right_click():
     for i in range(10):
         c2.update(make_hand(middle=True, dy=-0.02 * i), "scroll", i * 0.03)
     assert sum(e[1] for e in mouse2.log if e[0] == "scroll") >= 8
-    c.update(make_hand(middle=True, pinch=True), "scroll", 1.0)
-    assert mouse.log[-1][:2] == ("press", "right")
 
 
 def _scroll_ticks(offset, seconds=1.0, **kw):

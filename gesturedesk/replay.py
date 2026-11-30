@@ -81,14 +81,18 @@ def summarize(frames, cursor_kwargs: dict, screen=(1920, 1080)) -> dict:
     c = CursorController(mouse, *screen, filt=OneEuro2D(**smoothing) if smoothing else None, **cursor_kwargs)
     modes = ModeTracker()
     mode, switches, prev = "none", 0, None
+    recenter = not c.relative            # like the app (recenter_on_start)
     dts = [b[0] - a[0] for a, b in zip(frames, frames[1:]) if b[0] > a[0]]
     still_jitter = []
     for t, hand, _, _ in frames:
-        held = c._btn or c.trigger.down
-        new = modes.update(hand.raw_mode(keep=mode if held else None) if hand else "none")
+        keep = "cursor" if c.busy and mode == "cursor" else None
+        new = modes.update(hand.raw_mode(keep=keep) if hand else "none")
         switches += new != mode
         mode = new
         if hand and mode in ("cursor", "scroll"):
+            if recenter:
+                c.recenter(hand)
+                recenter = False
             before = mouse.pos
             c.update(hand, mode, t)
             # cursor movement while the knuckle barely moved = jitter
@@ -97,6 +101,8 @@ def summarize(frames, cursor_kwargs: dict, screen=(1920, 1080)) -> dict:
                 if math.hypot((k[0] - kp[0]) * hand.w, (k[1] - kp[1]) * hand.h) < 1.5:
                     still_jitter.append(math.dist(before, mouse.pos))
         else:
+            if c.busy:
+                c.release_all()
             c.lift()
             c.end_scroll()
         prev = hand
@@ -118,6 +124,7 @@ def cursor_kwargs_from_config(cc: dict) -> dict:
     return dict(relative=cc.get("mode", "absolute") == "relative", anchor=cc.get("anchor", "knuckle"),
                 speed=cc.get("speed", 2.5), accel=cc.get("accel", 1.5), region=tuple(cc["region"]),
                 drag_delay=cc["drag_delay"], click=cc.get("click", "pinch"),
+                right_hold=cc.get("right_hold", 2.5),
                 press_th=cc["trigger"]["press"], release_th=cc["trigger"]["release"],
                 scroll_gain=cc["scroll_gain"], scroll_invert=cc.get("scroll_invert", True),
                 scroll_mode=cc.get("scroll_mode", "rate"), scroll_speed=cc.get("scroll_speed", 15.0),

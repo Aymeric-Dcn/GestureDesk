@@ -31,7 +31,11 @@ cursor:
   smoothing: {min_cutoff: 1.2, beta: 0.015}   # One Euro filter
   click: pinch        # pinch: touch the thumb and index tips | thumb: lower the thumb against the index
   trigger: {press: 0.30, release: 0.45}       # click thresholds (see the gauge at the bottom of the preview)
-  drag_delay: 0.35
+  # pinch: short = left click (on release) | pinch and move the hand = drag | hold still = right click
+  right_hold: 2.5      # seconds pinched without moving for a right click (0 = never). Natural clicks
+                       # in a recorded session lasted 0.8-1.9 s, hence the long delay.
+  drag_move: 0.25      # hand movement (in hand sizes) that turns a pinch into a drag
+  drag_delay: 0.35     # click: thumb only
   # rate: joystick — move the hand a little up / down from where you started and hold,
   #       further = faster, back to the start = stop | drag: the page follows the hand
   scroll_mode: rate
@@ -68,7 +72,11 @@ cursor:
   smoothing: {min_cutoff: 1.2, beta: 0.015}   # One Euro filter
   click: pinch        # pinch: touch the thumb and index tips | thumb: lower the thumb against the index
   trigger: {press: 0.30, release: 0.45}       # click thresholds (see the gauge at the bottom of the preview)
-  drag_delay: 0.35
+  # pinch: short = left click (on release) | pinch and move the hand = drag | hold still = right click
+  right_hold: 2.5      # seconds pinched without moving for a right click (0 = never). Natural clicks
+                       # in a recorded session lasted 0.8-1.9 s, hence the long delay.
+  drag_move: 0.25      # hand movement (in hand sizes) that turns a pinch into a drag
+  drag_delay: 0.35     # click: thumb only
   scroll_gain: 60      # wheel ticks per image height: higher = scrolls faster
   scroll_invert: true  # true: move the hand up = the page goes up (scrolls down), like pushing the page
 

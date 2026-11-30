@@ -86,16 +86,22 @@ class HandFrame:
         ys = [self.pts[i][1] for i in (WRIST, INDEX_MCP, MIDDLE_MCP, PINKY_MCP)]
         return sum(xs) / 4, sum(ys) / 4
 
+    PINCH_RELEASE = 0.45
+
     def raw_mode(self, keep=None):
-        """keep: current mode while a button is held — pinching bends the index, which
-        must not end cursor mode in the middle of a click or a drag."""
+        """keep="cursor" while a pinch is held: pinching bends the index, which must not
+        end cursor mode in the middle of a click or a drag.
+        A pinching hand is never in scroll mode: the middle finger often looks extended
+        for a moment while pinching (seen in a recorded session)."""
         f = self.fingers
         if f["ring"] or f["pinky"]:
             return "none"
-        if keep in ("cursor", "scroll"):
-            return keep
+        if keep == "cursor":
+            return "cursor"
+        if f["index"] and f["middle"] and self.pinch >= self.PINCH_RELEASE:
+            return "scroll"
         if f["index"]:
-            return "scroll" if f["middle"] else "cursor"
+            return "cursor"
         return "none"
 
 
@@ -241,7 +247,9 @@ class CursorController:
     speed: float = 2.5                       # relative: screen widths per image width at normal speed
     accel: float = 1.5                       # relative: pointer acceleration
     region: tuple = (0.42, 0.45, 0.58, 0.55) # absolute: webcam image area mapped to the screen (16 % x 10 %)
-    drag_delay: float = 0.35                 # pinch held longer than this -> drag and drop
+    drag_delay: float = 0.35                 # (thumb click only) held longer -> drag and drop
+    right_hold: float = 2.5                  # pinch held still this long -> right click (0 = never)
+    drag_move: float = 0.25                  # hand movement (in hand sizes) that turns a pinch into a drag
     click: str = "pinch"                     # "pinch" (thumb + index tips) or "thumb" (thumb against the index)
     scroll_gain: float = 60.0                # drag: wheel ticks per image height
     scroll_invert: bool = True               # True: hand up = page goes up (like pushing the page)
@@ -257,6 +265,9 @@ class CursorController:
     _last: tuple | None = field(default=None, init=False)
     _btn: str | None = field(default=None, init=False)
     _pressed_at: float = field(default=0.0, init=False)
+    _pending: tuple | None = field(default=None, init=False)   # (t, click pos, knuckle at press)
+    _consumed: bool = field(default=False, init=False)          # right click done, wait for release
+    _drag_off: tuple = field(default=(0.0, 0.0), init=False)
     _hist: deque = field(default_factory=lambda: deque(maxlen=8), init=False)
     _scroll_y: float | None = field(default=None, init=False)
     _scroll_t: float = field(default=0.0, init=False)
@@ -297,10 +308,16 @@ class CursorController:
         if self.filt:
             self.filt.reset()
 
+    @property
+    def busy(self):
+        """A pinch is in progress (click pending, drag, or right click waiting for release)."""
+        return bool(self._btn or self._pending or self._consumed or self.trigger.down)
+
     def release_all(self):
         if self._btn:
             self.mouse.release(self._btn)
             self._btn = None
+        self._pending, self._consumed = None, False
         self.trigger.down = False
         self.end_scroll()
         self.lift()
@@ -329,56 +346,107 @@ class CursorController:
         return self._fpos
 
     def update(self, hand: HandFrame, mode: str, t: float, suppress_move=False):
-        """mode: 'cursor' (left button) or 'scroll' (wheel + right button)."""
-        ev = self.trigger.update(hand.click_value(self.click))
-
-        # --- position ---
-        if mode == "cursor":
-            sx, sy = self._target(hand, t)
-            self._hist.append((t, sx, sy))
-            # At the start of a click, freeze the cursor where it was before the press:
-            # pinching always moves the hand a little.
-            frozen = self._btn and (t - self._pressed_at) < self.drag_delay
-            if not frozen and not suppress_move:
-                self.pos = (int(sx), int(sy))
-                self.mouse.move(*self.pos)
-            elif frozen and self.relative:
-                self._fpos = tuple(map(float, self.pos))  # don't accumulate the jitter of the click
-            self._scroll_y = None
-        elif mode == "scroll":
+        """mode: 'cursor' (move + pinch to click) or 'scroll' (wheel only, never clicks)."""
+        if mode == "scroll":
+            if self.busy:
+                self.release_all()
             self.lift()  # the cursor never moves while scrolling
-            y = (hand.pts[INDEX_MCP][1] + hand.pts[MIDDLE_MCP][1]) / 2   # knuckles: steady
-            sign = -1.0 if self.scroll_invert else 1.0
-            if self._scroll_y is None:
-                self._scroll_y, self._scroll_t, self._scroll_acc = y, t, 0.0   # starting point
-            elif not self._btn:
-                if self.scroll_mode == "rate":
-                    # joystick: hand above / below the starting point = scroll speed,
-                    # back to the starting point = stop. No big movements, no return stroke.
-                    off = self._scroll_y - y
-                    mag = max(abs(off) - self.scroll_deadzone, 0.0)
-                    dt = min(max(t - self._scroll_t, 0.0), 0.1)
-                    self._scroll_acc += sign * math.copysign(mag, off) / 0.1 * self.scroll_speed * dt
-                else:
-                    self._scroll_acc += sign * (self._scroll_y - y) * self.scroll_gain
-                    self._scroll_y = y
-                ticks = int(self._scroll_acc)  # int() truncates towards 0 in both directions
-                if ticks:
-                    self.mouse.scroll(ticks)
-                    self._scroll_acc -= ticks
-            self._scroll_t = t
+            self._scroll(hand, t)
+            return None
+        self._scroll_y = None
+        if self.click == "thumb":
+            return self._update_thumb(hand, t, suppress_move)
 
-        # --- buttons ---
+        ev = self.trigger.update(hand.click_value("pinch"))
+        sx, sy = self._target(hand, t)
+        self._hist.append((t, sx, sy))
+        knuckle = hand.pts[INDEX_MCP]
+
+        if ev == "press" and not self.busy_buttons:
+            # pinching moves the fingertip: click where the finger was ~80 ms earlier
+            p = next((h for h in reversed(self._hist) if t - h[0] >= 0.08), self._hist[0])
+            self._pending = (t, (int(p[1]), int(p[2])), knuckle)
+            self.pos = self._pending[1]
+            self._fpos = (float(self.pos[0]), float(self.pos[1]))
+            self.mouse.move(*self.pos)
+        elif ev == "release":
+            if self._pending:                      # short pinch: left click
+                self.mouse.move(*self._pending[1])
+                self.mouse.press("left")
+                self.mouse.release("left")
+            elif self._btn:                        # end of a drag
+                self.mouse.release(self._btn)
+            self._btn, self._pending, self._consumed = None, None, False
+            self.lift()
+            return ev
+
+        if self._pending:
+            t0, cpos, k0 = self._pending
+            moved = math.hypot((knuckle[0] - k0[0]) * hand.w, (knuckle[1] - k0[1]) * hand.h) / hand.scale
+            if moved > self.drag_move:             # the hand moves while pinched: drag
+                self.mouse.move(*cpos)
+                self.mouse.press("left")
+                self._btn, self._pending = "left", None
+                self._drag_off = (sx - cpos[0], sy - cpos[1])   # no jump when the drag starts
+            elif self.right_hold and t - t0 >= self.right_hold:   # pinched and still: right click
+                self.mouse.press("right")
+                self.mouse.release("right")
+                self._pending, self._consumed = None, True
+            return ev
+        if self._consumed:
+            return ev
+        if self._btn:                              # dragging
+            sx, sy = self._clamp(sx - self._drag_off[0], sy - self._drag_off[1])
+        if not suppress_move:
+            self.pos = (int(sx), int(sy))
+            self.mouse.move(*self.pos)
+        return ev
+
+    @property
+    def busy_buttons(self):
+        return bool(self._btn or self._pending or self._consumed)
+
+    def _scroll(self, hand, t):
+        y = (hand.pts[INDEX_MCP][1] + hand.pts[MIDDLE_MCP][1]) / 2   # knuckles: steady
+        sign = -1.0 if self.scroll_invert else 1.0
+        if self._scroll_y is None:
+            self._scroll_y, self._scroll_t, self._scroll_acc = y, t, 0.0   # starting point
+        else:
+            if self.scroll_mode == "rate":
+                # joystick: hand above / below the starting point = scroll speed,
+                # back to the starting point = stop. No big movements, no return stroke.
+                off = self._scroll_y - y
+                mag = max(abs(off) - self.scroll_deadzone, 0.0)
+                dt = min(max(t - self._scroll_t, 0.0), 0.1)
+                self._scroll_acc += sign * math.copysign(mag, off) / 0.1 * self.scroll_speed * dt
+            else:
+                self._scroll_acc += sign * (self._scroll_y - y) * self.scroll_gain
+                self._scroll_y = y
+            ticks = int(self._scroll_acc)  # int() truncates towards 0 in both directions
+            if ticks:
+                self.mouse.scroll(ticks)
+                self._scroll_acc -= ticks
+        self._scroll_t = t
+
+    def _update_thumb(self, hand, t, suppress_move):
+        """click: thumb — the first version (thumb lowered against the index = button down)."""
+        ev = self.trigger.update(hand.click_value("thumb"))
+        sx, sy = self._target(hand, t)
+        self._hist.append((t, sx, sy))
+        frozen = self._btn and (t - self._pressed_at) < self.drag_delay
+        if not frozen and not suppress_move:
+            self.pos = (int(sx), int(sy))
+            self.mouse.move(*self.pos)
+        elif frozen and self.relative:
+            self._fpos = tuple(map(float, self.pos))
         if ev == "press" and not self._btn:
-            btn = "left" if mode == "cursor" else "right"
-            if btn == "left" and len(self._hist) >= 3:
-                # go back ~80 ms to click where we were aiming
+            if len(self._hist) >= 3:
                 target = next((p for p in reversed(self._hist) if t - p[0] >= 0.08), self._hist[0])
                 self.pos = (int(target[1]), int(target[2]))
                 self._fpos = (float(target[1]), float(target[2]))
                 self.mouse.move(*self.pos)
-            self.mouse.press(btn)
-            self._btn, self._pressed_at = btn, t
+            self.mouse.press("left")
+            self._btn, self._pressed_at = "left", t
         elif ev == "release" and self._btn:
             self.mouse.release(self._btn)
             self._btn = None
