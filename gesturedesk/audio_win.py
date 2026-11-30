@@ -70,10 +70,14 @@ def list_devices(flow=E_RENDER):
     return [(i, n) for _, i, n, _ in _endpoints(flow, DEVICE_STATE_ACTIVE)]
 
 
+DEVICE_STATE_UNPLUGGED = 8
+
+
 def list_inactive_devices(flow=E_RENDER):
-    """[(name, state)] of known but inactive devices (e.g. paired Bluetooth headphones)."""
-    return [(n, STATE_NAMES.get(st, str(st))) for _, _, n, st in _endpoints(flow, DEVICE_STATEMASK_ALL)
-            if st != DEVICE_STATE_ACTIVE]
+    """[(name, state)] of paired but disconnected devices (e.g. Bluetooth headphones).
+
+    Only "unplugged" endpoints: "not present" ones are old monitors / drivers and just add noise."""
+    return [(n, STATE_NAMES[st]) for _, _, n, st in _endpoints(flow, DEVICE_STATE_UNPLUGGED)]
 
 
 def find_device(match: str, flow=E_RENDER, exclude=()):

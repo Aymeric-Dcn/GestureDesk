@@ -32,7 +32,7 @@ def main():
                 print("  -", name)
             inactive = audio_win.list_inactive_devices(flow)
             if inactive:
-                print(f"Known but inactive {title} (paired Bluetooth devices show up here):")
+                print(f"Disconnected {title} (paired Bluetooth devices, can be connected automatically):")
                 for name, state in inactive:
                     print(f"  - {name}  [{state}]")
         return
