@@ -271,6 +271,8 @@ def _media(action):
             return None
         if action == "status":
             return int(session.get_playback_info().playback_status) == 4  # PLAYING
+        if action == "pause":
+            return await session.try_pause_async()
         return await session.try_play_async()
 
     return asyncio.run(run())
@@ -289,3 +291,36 @@ def media_play():
         return bool(_media("play"))
     except Exception:
         return False
+
+
+def media_pause():
+    try:
+        return bool(_media("pause"))
+    except Exception:
+        return False
+
+
+# ---------------- master volume of the default output ----------------
+
+def _endpoint_volume():
+    from ctypes import cast
+
+    from pycaw.pycaw import IAudioEndpointVolume
+    comtypes.CoInitialize()
+    dev = AudioUtilities.GetSpeakers()
+    ev = getattr(dev, "EndpointVolume", None)          # recent pycaw wraps the device
+    if ev is not None:
+        return ev
+    return cast(dev.Activate(IAudioEndpointVolume._iid_, CLSCTX_ALL, None), POINTER(IAudioEndpointVolume))
+
+
+def get_volume() -> int:
+    return round(_endpoint_volume().GetMasterVolumeLevelScalar() * 100)
+
+
+def set_volume(pct: int):
+    _endpoint_volume().SetMasterVolumeLevelScalar(max(0, min(100, pct)) / 100.0, None)
+
+
+def set_mute(on: bool):
+    _endpoint_volume().SetMute(1 if on else 0, None)
