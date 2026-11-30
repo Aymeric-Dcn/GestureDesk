@@ -1,0 +1,86 @@
+"""Audio profile switching, independent of the platform backend.
+
+When the camera sees a new state, the switcher:
+1. connects the profile's Bluetooth device if it isn't active yet (AirPods),
+   and waits for Windows to bring it up,
+2. sets the profile's output / microphone as default,
+3. disconnects the Bluetooth devices of the other profiles (release_bluetooth),
+   so the AirPods go back to the phone when you take them off.
+
+Runs in a background thread: a Bluetooth connection takes a few seconds and must
+not freeze the cursor.
+"""
+from __future__ import annotations
+
+import threading
+import time
+
+
+class AudioSwitcher:
+    def __init__(self, backend, audio_cfg: dict, log=print):
+        """backend: module with find_device, apply_profile, bt_connect, bt_disconnect, E_RENDER."""
+        self.b = backend
+        self.cfg = audio_cfg
+        self.log = log
+        self.profiles = audio_cfg.get("profiles", {})
+        self.exclude = audio_cfg.get("exclude", [])
+        self._lock = threading.Lock()
+        self._pending: str | None = None
+        self._busy = False
+        self.thread: threading.Thread | None = None
+
+    def plan(self, label: str) -> dict:
+        prof = self.profiles.get(label) or {}
+        connect = prof.get("output") if prof.get("bluetooth") else None
+        disconnect = []
+        if self.cfg.get("release_bluetooth", True):
+            for other, p in self.profiles.items():
+                out = p.get("output")
+                if other != label and p.get("bluetooth") and out and out != connect:
+                    disconnect.append(out)
+        return {"profile": prof, "connect": connect, "disconnect": disconnect}
+
+    def switch(self, label: str, block: bool = False):
+        """Requests a switch; if one is already running, only the latest request is kept."""
+        with self._lock:
+            self._pending = label
+            if self._busy:
+                return
+            self._busy = True
+        self.thread = threading.Thread(target=self._worker, daemon=True, name="audio-switch")
+        self.thread.start()
+        if block:
+            self.thread.join()
+
+    def _worker(self):
+        while True:
+            with self._lock:
+                label, self._pending = self._pending, None
+                if label is None:
+                    self._busy = False
+                    return
+            try:
+                self._do(label)
+            except Exception as e:
+                self.log(f"[audio] error while switching to {label}: {e}")
+
+    def _do(self, label):
+        p = self.plan(label)
+        if not p["profile"]:
+            return
+        if p["connect"] and not self.b.find_device(p["connect"], self.b.E_RENDER, self.exclude):
+            name = self.b.bt_connect(p["connect"], self.exclude)
+            if not name:
+                self.log(f"[audio] no paired device contains '{p['connect']}'")
+            else:
+                self.log(f"[audio] connecting {name}…")
+                timeout = float(self.cfg.get("connect_timeout", 10))
+                end = time.monotonic() + timeout
+                while time.monotonic() < end and not self.b.find_device(p["connect"], self.b.E_RENDER, self.exclude):
+                    time.sleep(0.5)
+        self.b.apply_profile(p["profile"], self.exclude, log=self.log)
+        for out in p["disconnect"]:
+            if self.b.find_device(out, self.b.E_RENDER, self.exclude):
+                name = self.b.bt_disconnect(out, self.exclude)
+                if name:
+                    self.log(f"[audio] disconnected {name}")

@@ -1,0 +1,110 @@
+"""AudioSwitcher tests with a fake Windows audio backend."""
+import threading
+import time
+
+from gesturedesk.audio import AudioSwitcher
+
+PROFILES = {
+    "none": {"output": "Haut-parleurs (Realtek", "input": "UGREEN"},
+    "headset": {"output": "Kraken", "input": "Kraken"},
+    "airpods": {"output": "AirPods", "bluetooth": True},
+}
+
+
+class FakeBackend:
+    """Kraken and Realtek are wired; AirPods are paired and become active 1 s after connect."""
+    E_RENDER = 0
+
+    def __init__(self, airpods_connected=False, airpods_paired=True):
+        self.active = {"Haut-parleurs (Realtek(R) Audio)", "Haut-parleurs (Razer Kraken V3 HyperSense)"}
+        self.paired = {"Écouteurs (AirPods d'Aymeric)"} if airpods_paired else set()
+        if airpods_connected:
+            self.active |= self.paired
+        self.calls = []
+        self.default = None
+        self._clock = 0.0
+
+    def _match(self, names, m, exclude=()):
+        return next((n for n in sorted(names) if m.lower() in n.lower()
+                     and not any(x.lower() in n.lower() for x in exclude)), None)
+
+    def find_device(self, m, flow=0, exclude=()):
+        n = self._match(self.active, m, exclude)
+        return (n, n) if n else None
+
+    def bt_connect(self, m, exclude=()):
+        n = self._match(self.paired, m, exclude)
+        self.calls.append(("connect", n))
+        if n:
+            threading.Timer(0.3, lambda: self.active.add(n)).start()
+        return n
+
+    def bt_disconnect(self, m, exclude=()):
+        n = self._match(self.paired, m, exclude)
+        self.calls.append(("disconnect", n))
+        self.active.discard(n)
+        return n
+
+    def apply_profile(self, prof, exclude=(), log=print):
+        found = self.find_device(prof["output"], 0, exclude)
+        self.calls.append(("default", found[1] if found else None))
+        self.default = found[1] if found else None
+
+
+def make(backend, **cfg):
+    logs = []
+    return AudioSwitcher(backend, {"profiles": PROFILES, "exclude": ["Hands-Free"],
+                                   "connect_timeout": 3, **cfg}, log=logs.append), logs
+
+
+def test_plan():
+    sw, _ = make(FakeBackend())
+    assert sw.plan("airpods")["connect"] == "AirPods"
+    assert sw.plan("headset") == {"profile": PROFILES["headset"], "connect": None, "disconnect": ["AirPods"]}
+    sw2, _ = make(FakeBackend(), release_bluetooth=False)
+    assert sw2.plan("headset")["disconnect"] == []
+
+
+def test_airpods_get_connected_before_switching():
+    b = FakeBackend(airpods_connected=False)
+    sw, logs = make(b)
+    sw.switch("airpods", block=True)
+    assert b.calls[0] == ("connect", "Écouteurs (AirPods d'Aymeric)")
+    assert b.default == "Écouteurs (AirPods d'Aymeric)"   # waited for the connection
+    assert any("connecting" in l for l in logs)
+
+
+def test_no_reconnect_when_already_connected():
+    b = FakeBackend(airpods_connected=True)
+    sw, _ = make(b)
+    sw.switch("airpods", block=True)
+    assert ("connect", "Écouteurs (AirPods d'Aymeric)") not in b.calls
+
+
+def test_airpods_released_when_switching_to_headset():
+    b = FakeBackend(airpods_connected=True)
+    sw, _ = make(b)
+    sw.switch("headset", block=True)
+    assert b.calls == [("default", "Haut-parleurs (Razer Kraken V3 HyperSense)"),
+                       ("disconnect", "Écouteurs (AirPods d'Aymeric)")]  # new default first, then release
+
+
+def test_unpaired_airpods_do_not_crash():
+    b = FakeBackend(airpods_paired=False)
+    sw, logs = make(b)
+    sw.switch("airpods", block=True)
+    assert b.default is None and any("no paired device" in l for l in logs)
+
+
+def test_only_latest_request_is_kept():
+    b = FakeBackend()
+    sw, _ = make(b)
+    sw.switch("airpods")          # slow (Bluetooth connection)
+    time.sleep(0.05)
+    sw.switch("headset")          # queued
+    sw.switch("none")             # replaces "headset"
+    sw.thread.join(timeout=5)
+    while sw._busy:
+        time.sleep(0.05)
+    defaults = [c[1] for c in b.calls if c[0] == "default"]
+    assert defaults == ["Écouteurs (AirPods d'Aymeric)", "Haut-parleurs (Realtek(R) Audio)"]
