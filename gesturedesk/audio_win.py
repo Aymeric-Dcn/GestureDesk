@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import sys
 import time
-from ctypes import (HRESULT, POINTER, Structure, addressof, byref, c_int, c_longlong, c_uint,
+from ctypes import (HRESULT, POINTER, Structure, addressof, c_int, c_longlong, c_uint,
                     c_ulong, c_void_p, c_wchar_p, sizeof)
 
 if sys.platform != "win32":
@@ -125,6 +125,10 @@ class IKsControl(IUnknown):
     ]
 
 
+class IDeviceTopology(IUnknown):
+    _iid_ = GUID("{2A07407E-6497-4A18-9787-32F79BD0D98F}")
+
+
 class IPart(IUnknown):
     _iid_ = GUID("{AE2DE0E4-5BCA-4F2D-AA46-5D13F8FDB3A9}")
     _methods_ = [
@@ -137,7 +141,7 @@ class IPart(IUnknown):
         COMMETHOD([], HRESULT, "GetControlInterface", (["in"], c_uint), (["in"], c_void_p)),
         COMMETHOD([], HRESULT, "EnumPartsIncoming", (["in"], c_void_p)),
         COMMETHOD([], HRESULT, "EnumPartsOutgoing", (["in"], c_void_p)),
-        COMMETHOD([], HRESULT, "GetTopologyObject", (["in"], c_void_p)),
+        COMMETHOD([], HRESULT, "GetTopologyObject", (["out"], POINTER(POINTER(IDeviceTopology)), "ppTopology")),
         COMMETHOD([], HRESULT, "Activate", (["in"], c_ulong, "dwClsContext"), (["in"], POINTER(GUID), "refiid"),
                   (["out"], POINTER(POINTER(IUnknown)), "ppvObject")),
         COMMETHOD([], HRESULT, "RegisterControlChangeCallback", (["in"], POINTER(GUID)), (["in"], c_void_p)),
@@ -161,19 +165,17 @@ IConnector._methods_ = [
 ]
 
 
-class IDeviceTopology(IUnknown):
-    _iid_ = GUID("{2A07407E-6497-4A18-9787-32F79BD0D98F}")
-    _methods_ = [
-        COMMETHOD([], HRESULT, "GetConnectorCount", (["out"], POINTER(c_uint), "pCount")),
-        COMMETHOD([], HRESULT, "GetConnector", (["in"], c_uint, "nIndex"),
-                  (["out"], POINTER(POINTER(IConnector)), "ppConnector")),
-        COMMETHOD([], HRESULT, "GetSubunitCount", (["in"], c_void_p)),
-        COMMETHOD([], HRESULT, "GetSubunit", (["in"], c_uint), (["in"], c_void_p)),
-        COMMETHOD([], HRESULT, "GetPartById", (["in"], c_uint), (["in"], c_void_p)),
-        COMMETHOD([], HRESULT, "GetDeviceId", (["in"], c_void_p)),
-        COMMETHOD([], HRESULT, "GetSignalPath", (["in"], c_void_p), (["in"], c_void_p), (["in"], c_int),
-                  (["in"], c_void_p)),
-    ]
+IDeviceTopology._methods_ = [
+    COMMETHOD([], HRESULT, "GetConnectorCount", (["out"], POINTER(c_uint), "pCount")),
+    COMMETHOD([], HRESULT, "GetConnector", (["in"], c_uint, "nIndex"),
+              (["out"], POINTER(POINTER(IConnector)), "ppConnector")),
+    COMMETHOD([], HRESULT, "GetSubunitCount", (["in"], c_void_p)),
+    COMMETHOD([], HRESULT, "GetSubunit", (["in"], c_uint), (["in"], c_void_p)),
+    COMMETHOD([], HRESULT, "GetPartById", (["in"], c_uint), (["in"], c_void_p)),
+    COMMETHOD([], HRESULT, "GetDeviceId", (["out"], POINTER(c_wchar_p), "ppwstrDeviceId")),
+    COMMETHOD([], HRESULT, "GetSignalPath", (["in"], c_void_p), (["in"], c_void_p), (["in"], c_int),
+              (["in"], c_void_p)),
+]
 
 
 class KSPROPERTY(Structure):
@@ -183,13 +185,25 @@ class KSPROPERTY(Structure):
 KSPROPSETID_BT_AUDIO = GUID("{7FA06C40-B8F6-4C7E-8556-E8C33A12E54D}")
 KSPROPERTY_ONESHOT_RECONNECT, KSPROPERTY_ONESHOT_DISCONNECT = 0, 1
 KSPROPERTY_TYPE_GET = 1
-CLSCTX_INPROC_SERVER = 1
+
+
+def _ks_control(imm):
+    """IKsControl of the Bluetooth KS filter behind an audio endpoint.
+
+    endpoint -> its topology -> connector 0 -> connector it is plugged into (on the
+    Bluetooth driver's filter) -> that filter's topology -> its device id ->
+    IMMDevice of the filter -> Activate(IKsControl).
+    (IPart::Activate only hands out control interfaces such as volume, not IKsControl.)
+    """
+    topo = imm.Activate(IDeviceTopology._iid_, CLSCTX_ALL, None).QueryInterface(IDeviceTopology)
+    part = topo.GetConnector(0).GetConnectedTo().QueryInterface(IPart)
+    filter_id = part.GetTopologyObject().GetDeviceId()
+    filter_dev = AudioUtilities.GetDeviceEnumerator().GetDevice(filter_id)
+    return filter_dev.Activate(IKsControl._iid_, CLSCTX_ALL, None).QueryInterface(IKsControl)
 
 
 def _bt_oneshot(imm, prop_id):
-    topo = imm.Activate(IDeviceTopology._iid_, CLSCTX_ALL, None).QueryInterface(IDeviceTopology)
-    part = topo.GetConnector(0).GetConnectedTo().QueryInterface(IPart)
-    ks = part.Activate(CLSCTX_INPROC_SERVER, byref(IKsControl._iid_)).QueryInterface(IKsControl)
+    ks = _ks_control(imm)
     prop = KSPROPERTY(KSPROPSETID_BT_AUDIO, prop_id, KSPROPERTY_TYPE_GET)
     ks.KsProperty(addressof(prop), sizeof(prop), None, 0)
 
