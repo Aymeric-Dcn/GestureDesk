@@ -252,3 +252,40 @@ def wait_active(match, flow=E_RENDER, exclude=(), timeout=10.0):
             return found
         time.sleep(0.5)
     return None
+
+
+# ---------------- media playback (resume after switching) ----------------
+# Some players pause when the default output changes. Windows' media session API
+# (the one behind the volume flyout's media controls) tells if something is
+# playing and can resume it. Optional: needs the winrt-Windows.Media.Control package.
+
+def _media(action):
+    import asyncio
+
+    from winrt.windows.media.control import \
+        GlobalSystemMediaTransportControlsSessionManager as Manager
+
+    async def run():
+        session = (await Manager.request_async()).get_current_session()
+        if session is None:
+            return None
+        if action == "status":
+            return int(session.get_playback_info().playback_status) == 4  # PLAYING
+        return await session.try_play_async()
+
+    return asyncio.run(run())
+
+
+def media_playing():
+    """True / False, or None if unknown (no player, winrt not installed)."""
+    try:
+        return _media("status")
+    except Exception:
+        return None
+
+
+def media_play():
+    try:
+        return bool(_media("play"))
+    except Exception:
+        return False

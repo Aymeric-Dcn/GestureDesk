@@ -74,6 +74,7 @@ audio:
   release_bluetooth: true # disconnect the AirPods when you take them off (they go back to the phone)
   connect_timeout: 10     # seconds to wait for a Bluetooth device to come up
   retry_after: 30         # a profile that failed to connect is ignored this long
+  resume_media: true      # resume the music if switching the output paused it
   # calibration label -> devices: part of the name shown by `python -m gesturedesk devices`
   # (first match wins, so make it specific: "Haut-parleurs" alone would also match the Kraken).
   # bluetooth: true -> the output gets connected automatically if it isn't already.

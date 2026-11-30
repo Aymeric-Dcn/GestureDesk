@@ -23,6 +23,8 @@ class FakeBackend:
             self.active |= self.paired
         self.calls = []
         self.default = None
+        self.playing = None  # None = no media info (like when winrt is missing)
+        self.pause_on_switch = False
         self._clock = 0.0
 
     def _match(self, names, m, exclude=()):
@@ -50,6 +52,16 @@ class FakeBackend:
         found = self.find_device(prof["output"], 0, exclude)
         self.calls.append(("default", found[1] if found else None))
         self.default = found[1] if found else None
+        if self.pause_on_switch and self.playing:
+            self.playing = False
+
+    def media_playing(self):
+        return self.playing
+
+    def media_play(self):
+        self.calls.append(("play", None))
+        self.playing = True
+        return True
 
 
 def make(backend, on_fail=None, **cfg):
@@ -137,3 +149,33 @@ def test_only_latest_request_is_kept():
         time.sleep(0.05)
     defaults = [c[1] for c in b.calls if c[0] == "default"]
     assert defaults == ["Écouteurs (AirPods d'Aymeric)", "Haut-parleurs (Realtek(R) Audio)"]
+
+
+def test_playback_resumed_when_switch_paused_it():
+    b = FakeBackend()
+    b.playing, b.pause_on_switch = True, True
+    sw, logs = make(b, resume_delay=0.01)
+    sw.switch("none", block=True)
+    assert ("play", None) in b.calls and b.playing
+    assert any("resumed" in l for l in logs)
+
+
+def test_no_resume_if_nothing_was_playing():
+    b = FakeBackend()
+    b.playing = False
+    sw, _ = make(b, resume_delay=0.01)
+    sw.switch("headset", block=True)
+    assert ("play", None) not in b.calls
+
+
+def test_no_resume_when_disabled_or_still_playing():
+    b = FakeBackend()
+    b.playing, b.pause_on_switch = True, True
+    sw, _ = make(b, resume_delay=0.01, resume_media=False)
+    sw.switch("none", block=True)
+    assert ("play", None) not in b.calls
+    b2 = FakeBackend()
+    b2.playing = True                 # player kept playing by itself
+    sw2, _ = make(b2, resume_delay=0.01)
+    sw2.switch("none", block=True)
+    assert ("play", None) not in b2.calls

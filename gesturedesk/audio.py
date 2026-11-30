@@ -5,7 +5,8 @@ When the camera sees a new state, the switcher:
    and waits for Windows to bring it up,
 2. sets the profile's output / microphone as default,
 3. disconnects the Bluetooth devices of the other profiles (release_bluetooth),
-   so the AirPods go back to the phone when you take them off.
+   so the AirPods go back to the phone when you take them off,
+4. resumes playback if the switch paused it (resume_media).
 
 Runs in a background thread: a Bluetooth connection takes a few seconds and must
 not freeze the cursor.
@@ -87,10 +88,15 @@ class AudioSwitcher:
             except Exception as e:
                 self.log(f"[audio] error while switching to {label}: {e}")
 
+    def _media_playing(self):
+        fn = getattr(self.b, "media_playing", None)
+        return fn() if fn else None
+
     def _do(self, label):
         p = self.plan(label)
         if not p["profile"]:
             return
+        was_playing = self._media_playing() if self.cfg.get("resume_media", True) else None
         if p["connect"] and not self.b.find_device(p["connect"], self.b.E_RENDER, self.exclude):
             name = self.b.bt_connect(p["connect"], self.exclude)
             ok = False
@@ -117,3 +123,8 @@ class AudioSwitcher:
                 name = self.b.bt_disconnect(out, self.exclude)
                 if name:
                     self.log(f"[audio] disconnected {name}")
+        if was_playing:
+            # some players (and the AirPods themselves) pause when the output changes
+            time.sleep(float(self.cfg.get("resume_delay", 1.0)))
+            if self._media_playing() is False and self.b.media_play():
+                self.log("[audio] playback resumed")
