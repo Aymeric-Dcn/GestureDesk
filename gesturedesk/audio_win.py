@@ -6,7 +6,9 @@ interface, the same one used by SoundSwitch, EarTrumpet or AudioDeviceCmdlets.
 from __future__ import annotations
 
 import sys
-from ctypes import HRESULT, POINTER, c_int, c_longlong, c_void_p, c_wchar_p
+import time
+from ctypes import (HRESULT, POINTER, Structure, addressof, byref, c_int, c_longlong, c_uint,
+                    c_ulong, c_void_p, c_wchar_p, sizeof)
 
 if sys.platform != "win32":
     raise ImportError("audio_win only works on Windows")
@@ -103,3 +105,128 @@ def apply_profile(profile: dict, exclude=(), log=print):
         log(f"[audio] -> {', '.join(done)}")
     return done
 
+
+# ---------------- Bluetooth connect / disconnect ----------------
+# Same mechanism as the "Connect" button in Windows settings: the Bluetooth audio
+# driver exposes a one-shot reconnect / disconnect KS property on the endpoint's
+# topology filter (KSPROPSETID_BtAudio). No admin rights needed, the device just
+# has to be paired.
+
+class IKsControl(IUnknown):
+    _iid_ = GUID("{28F54685-06FD-11D2-B27A-00A0C9223196}")
+    _methods_ = [
+        COMMETHOD([], HRESULT, "KsProperty", (["in"], c_void_p, "Property"), (["in"], c_ulong, "PropertyLength"),
+                  (["in"], c_void_p, "PropertyData"), (["in"], c_ulong, "DataLength"),
+                  (["out"], POINTER(c_ulong), "BytesReturned")),
+        COMMETHOD([], HRESULT, "KsMethod", (["in"], c_void_p), (["in"], c_ulong), (["in"], c_void_p),
+                  (["in"], c_ulong), (["in"], c_void_p)),
+        COMMETHOD([], HRESULT, "KsEvent", (["in"], c_void_p), (["in"], c_ulong), (["in"], c_void_p),
+                  (["in"], c_ulong), (["in"], c_void_p)),
+    ]
+
+
+class IPart(IUnknown):
+    _iid_ = GUID("{AE2DE0E4-5BCA-4F2D-AA46-5D13F8FDB3A9}")
+    _methods_ = [
+        COMMETHOD([], HRESULT, "GetName", (["in"], c_void_p)),
+        COMMETHOD([], HRESULT, "GetLocalId", (["in"], c_void_p)),
+        COMMETHOD([], HRESULT, "GetGlobalId", (["in"], c_void_p)),
+        COMMETHOD([], HRESULT, "GetPartType", (["in"], c_void_p)),
+        COMMETHOD([], HRESULT, "GetSubType", (["in"], c_void_p)),
+        COMMETHOD([], HRESULT, "GetControlInterfaceCount", (["in"], c_void_p)),
+        COMMETHOD([], HRESULT, "GetControlInterface", (["in"], c_uint), (["in"], c_void_p)),
+        COMMETHOD([], HRESULT, "EnumPartsIncoming", (["in"], c_void_p)),
+        COMMETHOD([], HRESULT, "EnumPartsOutgoing", (["in"], c_void_p)),
+        COMMETHOD([], HRESULT, "GetTopologyObject", (["in"], c_void_p)),
+        COMMETHOD([], HRESULT, "Activate", (["in"], c_ulong, "dwClsContext"), (["in"], POINTER(GUID), "refiid"),
+                  (["out"], POINTER(POINTER(IUnknown)), "ppvObject")),
+        COMMETHOD([], HRESULT, "RegisterControlChangeCallback", (["in"], POINTER(GUID)), (["in"], c_void_p)),
+        COMMETHOD([], HRESULT, "UnregisterControlChangeCallback", (["in"], c_void_p)),
+    ]
+
+
+class IConnector(IUnknown):
+    _iid_ = GUID("{9c2c4058-23f5-41de-877a-df3af236a09e}")
+
+
+IConnector._methods_ = [
+    COMMETHOD([], HRESULT, "GetType", (["in"], c_void_p)),
+    COMMETHOD([], HRESULT, "GetDataFlow", (["in"], c_void_p)),
+    COMMETHOD([], HRESULT, "ConnectTo", (["in"], c_void_p)),
+    COMMETHOD([], HRESULT, "Disconnect"),
+    COMMETHOD([], HRESULT, "IsConnected", (["in"], c_void_p)),
+    COMMETHOD([], HRESULT, "GetConnectedTo", (["out"], POINTER(POINTER(IConnector)), "ppConTo")),
+    COMMETHOD([], HRESULT, "GetConnectorIdConnectedTo", (["in"], c_void_p)),
+    COMMETHOD([], HRESULT, "GetDeviceIdConnectedTo", (["in"], c_void_p)),
+]
+
+
+class IDeviceTopology(IUnknown):
+    _iid_ = GUID("{2A07407E-6497-4A18-9787-32F79BD0D98F}")
+    _methods_ = [
+        COMMETHOD([], HRESULT, "GetConnectorCount", (["out"], POINTER(c_uint), "pCount")),
+        COMMETHOD([], HRESULT, "GetConnector", (["in"], c_uint, "nIndex"),
+                  (["out"], POINTER(POINTER(IConnector)), "ppConnector")),
+        COMMETHOD([], HRESULT, "GetSubunitCount", (["in"], c_void_p)),
+        COMMETHOD([], HRESULT, "GetSubunit", (["in"], c_uint), (["in"], c_void_p)),
+        COMMETHOD([], HRESULT, "GetPartById", (["in"], c_uint), (["in"], c_void_p)),
+        COMMETHOD([], HRESULT, "GetDeviceId", (["in"], c_void_p)),
+        COMMETHOD([], HRESULT, "GetSignalPath", (["in"], c_void_p), (["in"], c_void_p), (["in"], c_int),
+                  (["in"], c_void_p)),
+    ]
+
+
+class KSPROPERTY(Structure):
+    _fields_ = [("Set", GUID), ("Id", c_ulong), ("Flags", c_ulong)]
+
+
+KSPROPSETID_BT_AUDIO = GUID("{7FA06C40-B8F6-4C7E-8556-E8C33A12E54D}")
+KSPROPERTY_ONESHOT_RECONNECT, KSPROPERTY_ONESHOT_DISCONNECT = 0, 1
+KSPROPERTY_TYPE_GET = 1
+CLSCTX_INPROC_SERVER = 1
+
+
+def _bt_oneshot(imm, prop_id):
+    topo = imm.Activate(IDeviceTopology._iid_, CLSCTX_ALL, None).QueryInterface(IDeviceTopology)
+    part = topo.GetConnector(0).GetConnectedTo().QueryInterface(IPart)
+    ks = part.Activate(CLSCTX_INPROC_SERVER, byref(IKsControl._iid_)).QueryInterface(IKsControl)
+    prop = KSPROPERTY(KSPROPSETID_BT_AUDIO, prop_id, KSPROPERTY_TYPE_GET)
+    ks.KsProperty(addressof(prop), sizeof(prop), None, 0)
+
+
+def _bt_command(match, prop_id, exclude=()):
+    m = match.lower()
+    errors = []
+    for imm, _, name, _ in _endpoints(E_RENDER, DEVICE_STATEMASK_ALL):
+        low = name.lower()
+        if m not in low or any(x.lower() in low for x in exclude):
+            continue
+        try:
+            _bt_oneshot(imm, prop_id)
+            return name
+        except (COMError, OSError, ValueError) as e:  # not a Bluetooth endpoint, driver refused...
+            errors.append(f"{name}: {e}")
+    if errors:
+        raise RuntimeError("; ".join(errors))
+    return None
+
+
+def bt_connect(match, exclude=()):
+    """Asks Windows to connect a paired Bluetooth audio device. Returns its name, or None if unknown."""
+    return _bt_command(match, KSPROPERTY_ONESHOT_RECONNECT, exclude)
+
+
+def bt_disconnect(match, exclude=()):
+    """Disconnects a Bluetooth audio device (frees it for the phone). Returns its name, or None."""
+    return _bt_command(match, KSPROPERTY_ONESHOT_DISCONNECT, exclude)
+
+
+def wait_active(match, flow=E_RENDER, exclude=(), timeout=10.0):
+    """Waits until a device matching `match` becomes active. Returns (id, name) or None."""
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        found = find_device(match, flow, exclude)
+        if found:
+            return found
+        time.sleep(0.5)
+    return None
