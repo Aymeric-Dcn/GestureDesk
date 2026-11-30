@@ -9,16 +9,16 @@ audio output that switches by itself when you put on your headset or your AirPod
 
 | Gesture | Effect (configurable in `config.yaml`) |
 |---|---|
-| ☝️ **Finger gun** (index extended, thumb up) | the cursor follows the index tip |
-| ↳ lower the thumb against the index | **left click** (held > 0.35 s = drag and drop) |
-| ✌️ index + middle extended, move the hand up / down | **scroll wheel** |
-| ↳ lower the thumb | **right click** |
+| ☝️ **Point** (index extended, other fingers folded) and move the hand | moves the cursor, like on a touchpad |
+| ↳ **pinch** thumb + index tips | **left click** (held > 0.35 s = drag and drop) |
+| ✌️ index + middle extended, move the hand up / down | **scroll** (the cursor stays put) |
+| ↳ pinch | **right click** |
 | ✋ open hand held | play / pause |
 | ✋ swipe → / ← | next / previous track |
 | ✋ swipe ↑ / ↓ | `Win+Tab` / `Win+D` (desktop) |
 | 👍 / 👎 held | volume + / − (repeats while held) |
 | ✊ fist held | screenshot (`Win+Shift+S`) |
-| 🤫 index on the lips | mute |
+| 🤫 index straight up on the lips | mute |
 | 🤟 held 1 s | **enables / pauses all control** |
 
 Also:
@@ -82,12 +82,18 @@ The MediaPipe models (~15 MB) are downloaded automatically into `models/` on fir
 
 ## Tuning
 
+- **Cursor too slow / you move your hand too much** → raise `cursor.speed`. **Not precise enough** →
+  lower `cursor.accel`.
 - **Jittery cursor** → lower `cursor.smoothing.min_cutoff` (0.6). **Laggy cursor** → raise `beta`.
-- **You have to move your hand too much** → shrink `cursor.region` (the grey box in the preview).
-- **Ghost clicks / missed clicks** → watch the "trigger" gauge at the bottom of the preview: set
-  `trigger.press` slightly above the value with your thumb down, and `release` below the value with
-  your thumb up.
+- **Ghost clicks / missed clicks** → watch the "pinch" gauge at the bottom of the preview: set
+  `trigger.press` slightly above the value with the tips touching, and `release` below the value
+  with the fingers apart.
+- **Scroll direction / speed** → `scroll_invert`, `scroll_gain`.
+- Prefer the old behaviour? `mode: absolute` (fixed area of the image = the screen), `click: thumb`.
 - **Audio switching too slow / too jumpy** → `audio.confirm` (seconds of stability before switching).
+  If it hesitates between states, run the calibration again and add samples: the live scores at
+  the bottom show which states get confused. Record the headset around your neck as `none`.
+- Music paused after a switch → resumed automatically (`resume_media`).
 - Start with Windows: put a shortcut to `start.bat` in `shell:startup`.
 
 ## How it works
@@ -95,7 +101,7 @@ The MediaPipe models (~15 MB) are downloaded automatically into `models/` on fir
 ```
 webcam ─► MediaPipe GestureRecognizer ─► 21 hand landmarks + gesture
    │            └► hand.py: extended fingers (3D distances) → cursor / scroll / gesture mode
-   │                 ├► CursorController: index → screen, One Euro filter, trigger with hysteresis
+   │                 ├► CursorController: touchpad-like cursor (acceleration), One Euro filter, pinch with hysteresis
    │                 └► GestureEngine:    held gestures, repeats, swipes → actions.py
    └─► MediaPipe FaceDetector ─► face + ears
                 └► wearables.py: 3 crops (head, left ear, right ear) → MobileNet → k-NN
@@ -105,9 +111,12 @@ webcam ─► MediaPipe GestureRecognizer ─► 21 hand landmarks + gesture
 ```
 
 Some design choices:
-- **Thumb trigger rather than pinch**: when you pinch thumb and index, the index tip moves and the
-  click lands next to the target. Here the index barely moves, the cursor is frozen during the click
-  and goes back to where it was 80 ms earlier.
+- **Touchpad, not absolute pointing**: mapping a zone of the image to the screen meant big arm
+  movements, and the cursor followed the hand when it drifted while scrolling. In relative mode
+  only movements count (with acceleration), and leaving cursor mode "lifts the finger".
+- **Pinch to click, anchored on the knuckle**: the first version used the thumb as a trigger against
+  the index; it wasn't intuitive and a resting thumb kept clicking. The cursor follows the base of
+  the index, which barely moves when pinching, and is frozen during the click anyway.
 - **3D distances**: when you point at the screen (so at the webcam), the finger looks very short in
   2D; with MediaPipe's `z` depth it is still seen as extended.
 - **Headset detection learned on you**: no public model recognizes "AirPods in an ear", but a k-NN on
