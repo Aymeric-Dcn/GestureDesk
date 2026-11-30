@@ -15,7 +15,8 @@ class FakeBackend:
     """Kraken and Realtek are wired; AirPods are paired and become active 1 s after connect."""
     E_RENDER = 0
 
-    def __init__(self, airpods_connected=False, airpods_paired=True):
+    def __init__(self, airpods_connected=False, airpods_paired=True, in_case=False):
+        self.in_case = in_case  # in their case: the connect command is sent but nothing happens
         self.active = {"Haut-parleurs (Realtek(R) Audio)", "Haut-parleurs (Razer Kraken V3 HyperSense)"}
         self.paired = {"Écouteurs (AirPods d'Aymeric)"} if airpods_paired else set()
         if airpods_connected:
@@ -35,7 +36,7 @@ class FakeBackend:
     def bt_connect(self, m, exclude=()):
         n = self._match(self.paired, m, exclude)
         self.calls.append(("connect", n))
-        if n:
+        if n and not self.in_case:
             threading.Timer(0.3, lambda: self.active.add(n)).start()
         return n
 
@@ -51,10 +52,10 @@ class FakeBackend:
         self.default = found[1] if found else None
 
 
-def make(backend, **cfg):
+def make(backend, on_fail=None, **cfg):
     logs = []
     return AudioSwitcher(backend, {"profiles": PROFILES, "exclude": ["Hands-Free"],
-                                   "connect_timeout": 3, **cfg}, log=logs.append), logs
+                                   "connect_timeout": 3, **cfg}, log=logs.append, on_fail=on_fail), logs
 
 
 def test_plan():
@@ -91,9 +92,22 @@ def test_airpods_released_when_switching_to_headset():
 
 def test_unpaired_airpods_do_not_crash():
     b = FakeBackend(airpods_paired=False)
-    sw, logs = make(b)
+    failed = []
+    sw, logs = make(b, on_fail=failed.append)
     sw.switch("airpods", block=True)
     assert b.default is None and any("no paired device" in l for l in logs)
+    assert failed == ["airpods"]
+
+
+def test_airpods_in_case_fall_back():
+    b = FakeBackend(in_case=True)
+    failed = []
+    sw, logs = make(b, on_fail=failed.append, connect_timeout=1)
+    b.default = "Haut-parleurs (Realtek(R) Audio)"
+    sw.switch("airpods", block=True)
+    assert failed == ["airpods"]
+    assert b.default == "Haut-parleurs (Realtek(R) Audio)"   # untouched
+    assert not any(c[0] == "disconnect" for c in b.calls)
 
 
 LENIENT = {**PROFILES, "airpods": {**PROFILES["airpods"], "min_conf": 0.3}}

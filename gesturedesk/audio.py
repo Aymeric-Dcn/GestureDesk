@@ -38,9 +38,11 @@ def decide(scores: dict, profiles: dict, default_min_conf: float, blocked=()):
 
 
 class AudioSwitcher:
-    def __init__(self, backend, audio_cfg: dict, log=print):
-        """backend: module with find_device, apply_profile, bt_connect, bt_disconnect, E_RENDER."""
+    def __init__(self, backend, audio_cfg: dict, log=print, on_fail=None):
+        """backend: module with find_device, apply_profile, bt_connect, bt_disconnect, E_RENDER.
+        on_fail(label): called (from the worker thread) when a Bluetooth profile did not connect."""
         self.b = backend
+        self.on_fail = on_fail
         self.cfg = audio_cfg
         self.log = log
         self.profiles = audio_cfg.get("profiles", {})
@@ -91,14 +93,24 @@ class AudioSwitcher:
             return
         if p["connect"] and not self.b.find_device(p["connect"], self.b.E_RENDER, self.exclude):
             name = self.b.bt_connect(p["connect"], self.exclude)
+            ok = False
             if not name:
                 self.log(f"[audio] no paired device contains '{p['connect']}'")
             else:
                 self.log(f"[audio] connecting {name}…")
                 timeout = float(self.cfg.get("connect_timeout", 10))
                 end = time.monotonic() + timeout
-                while time.monotonic() < end and not self.b.find_device(p["connect"], self.b.E_RENDER, self.exclude):
+                while time.monotonic() < end:
+                    if self.b.find_device(p["connect"], self.b.E_RENDER, self.exclude):
+                        ok = True
+                        break
                     time.sleep(0.5)
+            if not ok:
+                # most likely in their case: not worn after all -> let the caller fall back
+                self.log(f"[audio] {p['connect']} did not connect (in their case?), falling back")
+                if self.on_fail:
+                    self.on_fail(label)
+                return
         self.b.apply_profile(p["profile"], self.exclude, log=self.log)
         for out in p["disconnect"]:
             if self.b.find_device(out, self.b.E_RENDER, self.exclude):
