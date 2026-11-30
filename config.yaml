@@ -92,6 +92,11 @@ audio:
   connect_timeout: 10     # seconds to wait for a Bluetooth device to come up
   retry_after: 30         # a profile that failed to connect is ignored this long
   resume_media: true      # resume the music if switching the output paused it
+  # Once connected, the AirPods stay on even if the camera thinks you wear nothing (it often
+  # does); they're released when you put them back in the case (they disconnect by themselves)
+  # or when the camera sees the headset.
+  sticky_bluetooth: true
+  nothing: none           # the profile meaning "wearing nothing"
   # calibration label -> devices: part of the name shown by `python -m gesturedesk devices`
   # (first match wins, so make it specific: "Haut-parleurs" alone would also match the Kraken).
   # bluetooth: true -> the output gets connected automatically if it isn't already.

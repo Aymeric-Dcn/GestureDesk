@@ -179,3 +179,32 @@ def test_no_resume_when_disabled_or_still_playing():
     sw2, _ = make(b2, resume_delay=0.01)
     sw2.switch("none", block=True)
     assert ("play", None) not in b2.calls
+
+
+def test_connected_airpods_ignore_the_cameras_none():
+    b = FakeBackend(airpods_connected=True)
+    sw, _ = make(b)
+    sw.switch("airpods", block=True)
+    assert sw.current == "airpods"
+    assert sw.holds("none", now=100.0)           # camera says nothing, AirPods still connected
+    assert not sw.holds("headset", now=100.0)    # the headset still wins
+
+
+def test_airpods_back_in_case_switch_to_none():
+    b = FakeBackend(airpods_connected=True)
+    sw, logs = make(b)
+    sw.switch("airpods", block=True)
+    assert sw.watch(now=100.0) is None                       # still connected
+    b.active.discard("Écouteurs (AirPods d'Aymeric)")         # put back in the case
+    assert sw.watch(now=103.0) == "none"
+    sw.thread.join(timeout=5)
+    assert b.default == "Haut-parleurs (Realtek(R) Audio)"
+    assert any("back in the case" in l for l in logs)
+    assert not sw.holds("none", now=110.0)
+
+
+def test_no_hold_for_wired_profiles():
+    b = FakeBackend()
+    sw, _ = make(b)
+    sw.switch("headset", block=True)
+    assert not sw.holds("none", now=100.0) and sw.watch(now=100.0) is None

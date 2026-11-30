@@ -80,6 +80,9 @@ The MediaPipe models (~15 MB) are downloaded automatically into `models/` on fir
    AirPods vs nothing is the hard case. That's why the AirPods profile has its own low `min_conf`:
    a doubt is enough to try to connect them. If they're closed in their case they won't connect,
    GestureDesk then ignores them for `retry_after` seconds and applies the next best state.
+   Once they're connected, the Bluetooth link is trusted rather than the camera
+   (`sticky_bluetooth`): they stay on until you put them back in the case (they disconnect by
+   themselves, GestureDesk switches to the speakers) or the camera sees the headset.
 
 3. **Run**:
    ```bat

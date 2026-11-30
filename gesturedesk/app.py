@@ -145,6 +145,7 @@ class App:
             self.wear = StableState(a["confirm"], min_conf=0.0)  # thresholds are applied by decide()
             self.wear_pred, self.wear_checked = (None, 0.0), 0.0
             self.bt_blocked = {}  # label -> monotonic time until which it is ignored
+            self.audio_watched = 0.0
 
         p = cfg["presence"]
         self.presence = Presence(p["away_after"]) if p["enabled"] else None
@@ -232,6 +233,8 @@ class App:
         a = self.cfg["audio"]
         label, conf = decide(self.knn.scores(feat), a["profiles"], a["min_conf"], blocked)
         self.wear_pred = (label, conf)
+        if self.audio and a.get("sticky_bluetooth", True) and self.audio.holds(label):
+            return  # AirPods still connected: the camera's "nothing" is ignored
         changed = self.wear.update(label, conf, t)
         if changed:
             log(f"[audio] detected: {changed} ({conf:.0%})")
@@ -314,6 +317,11 @@ class App:
 
                 self.check_foreground(t)
                 self.check_audio(rgb, face, t)
+                if self.audio_on and self.audio and t - self.audio_watched > 2.0:
+                    self.audio_watched = t
+                    gone = self.audio.watch()
+                    if gone:
+                        self.wear.state = gone
                 if self.presence:
                     ev = self.presence.update(face is not None, t)
                     if ev == "away":

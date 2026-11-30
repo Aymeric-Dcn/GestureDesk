@@ -52,6 +52,47 @@ class AudioSwitcher:
         self._pending: str | None = None
         self._busy = False
         self.thread: threading.Thread | None = None
+        self.current: str | None = None        # last profile applied successfully
+        self.nothing = audio_cfg.get("nothing", "none")   # the "wearing nothing" state
+        self._alive_cache = (0.0, None)
+
+    # ---- Bluetooth profiles: trust the connection, not the camera ----
+    # The camera is good at noticing AirPods being put on, but often mistakes them for
+    # "nothing" afterwards. Once they're connected, the Bluetooth link is the truth:
+    # they disconnect by themselves when put back in their case.
+
+    def _bt_output(self, label):
+        p = self.profiles.get(label) or {}
+        return p.get("output") if p.get("bluetooth") else None
+
+    def bt_alive(self, now=None, ttl=2.0):
+        """Is the current Bluetooth profile's device still connected? None if not applicable."""
+        out = self._bt_output(self.current)
+        if not out:
+            return None
+        now = time.monotonic() if now is None else now
+        t, v = self._alive_cache
+        if now - t > ttl:
+            v = bool(self.b.find_device(out, self.b.E_RENDER, self.exclude))
+            self._alive_cache = (now, v)
+        return v
+
+    def holds(self, label, now=None):
+        """True if a switch to `label` must be ignored: the camera says "nothing" while
+        the AirPods in use are still connected. Another device (headset) still wins."""
+        return label == self.nothing and not self._busy and bool(self.bt_alive(now))
+
+    def watch(self, now=None):
+        """Call regularly: if the Bluetooth device in use disconnected by itself (back in
+        its case), switch to "nothing". Returns that label when it happens."""
+        if self._busy or self._bt_output(self.current) is None:
+            return None
+        if self.bt_alive(now) is False:
+            self.log(f"[audio] {self._bt_output(self.current)} disconnected (back in the case?)")
+            self._alive_cache = (0.0, None)
+            self.switch(self.nothing)
+            return self.nothing
+        return None
 
     def plan(self, label: str) -> dict:
         prof = self.profiles.get(label) or {}
@@ -123,6 +164,8 @@ class AudioSwitcher:
                 name = self.b.bt_disconnect(out, self.exclude)
                 if name:
                     self.log(f"[audio] disconnected {name}")
+        self.current = label
+        self._alive_cache = (0.0, None)
         if was_playing:
             # some players (and the AirPods themselves) pause when the output changes
             time.sleep(float(self.cfg.get("resume_delay", 1.0)))
