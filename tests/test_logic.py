@@ -339,3 +339,18 @@ def test_linear_scores_and_roundtrip(tmp_path):
     lin.save(tmp_path / "s.npz")
     lin2 = LinearClassifier.load(tmp_path / "s.npz")
     assert lin2.predict(X[-1])[0] == "headset"
+
+
+def test_evaluate_report():
+    import sys
+    from gesturedesk.wearables import LinearClassifier
+    if "pynput" not in sys.modules:   # app imports pynput through actions
+        from test_smoke import _stub_pynput
+        _stub_pynput()
+    from gesturedesk.app import evaluate
+    X, y = _hidden_signal_dataset(n=15)
+    lin = LinearClassifier()
+    for x, l in zip(X, y):
+        lin.add(x, l)
+    txt = evaluate(lin, ["none", "headset", "airpods"])
+    assert "Estimated accuracy" in txt and "airpods" in txt

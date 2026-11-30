@@ -70,6 +70,7 @@ audio:
   check_every: 0.4        # seconds between two head checks
   confirm: 1.5            # the state must be stable this long before switching
   min_conf: 0.6
+  classifier: linear      # linear (learns which details matter, recommended) or knn
   exclude: ["Hands-Free", "Mains libres"]   # skips the terrible Bluetooth hands-free profile of AirPods
   release_bluetooth: true # disconnect the AirPods when you take them off (they go back to the phone)
   connect_timeout: 10     # seconds to wait for a Bluetooth device to come up

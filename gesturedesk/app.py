@@ -16,7 +16,7 @@ from .hand import (HAND_CONNECTIONS, INDEX_TIP, CursorController, GestureEngine,
                    ModeTracker)
 from .models import ROOT
 from .system import IS_WIN, foreground_exe, make_dpi_aware, screen_size
-from .wearables import (KP_MOUTH, Embedder, KnnClassifier, Presence, StableState, face_geometry,
+from .wearables import (CLASSIFIERS, KP_MOUTH, Embedder, Presence, StableState, face_geometry,
                         head_crops)
 
 SAMPLES_PATH = ROOT / "data" / "wear_samples.npz"
@@ -120,7 +120,7 @@ class App:
             else:
                 log("[audio] audio switching is only available on Windows")
             self.embedder = Embedder(paths["embedder"])
-            self.knn = KnnClassifier.load(SAMPLES_PATH)
+            self.knn = CLASSIFIERS[a.get("classifier", "linear")].load(SAMPLES_PATH)
             if self.knn.stale:
                 log("[audio] calibration made with an older version -> run `python -m gesturedesk calibrate` again")
             elif not self.knn.ready:
@@ -354,11 +354,24 @@ class App:
 
 
 # ---------------- headset / AirPods calibration ----------------
+def evaluate(clf, labels):
+    """Cross-validated accuracy + confusion table, as text."""
+    acc, conf = clf.cross_validate()
+    present = [l for l in labels if clf.counts().get(l)]
+    w = max(len(l) for l in present) + 2
+    lines = [f"\nEstimated accuracy: {acc:.0%}  (5-fold cross-validation, rows = truth, columns = seen as)",
+             " " * w + "".join(f"{l:>{w}}" for l in present)]
+    for t in present:
+        lines.append(f"{t:<{w}}" + "".join(f"{conf.get((t, p), 0):>{w}}" for p in present))
+    return "\n".join(lines)
+
+
 def calibrate(cfg, paths):
     labels = list(cfg["audio"]["profiles"].keys())
     face_det = make_face_detector(paths["face"])
     emb = Embedder(paths["embedder"])
-    knn = KnnClassifier.load(SAMPLES_PATH)
+    clf = CLASSIFIERS[cfg["audio"].get("classifier", "linear")]
+    knn = clf.load(SAMPLES_PATH)
     if knn.stale:
         print("Samples recorded with an older version were ignored: record every state again.")
     cap = open_camera(cfg)
@@ -368,7 +381,8 @@ def calibrate(cfg, paths):
     print("Move your head (left, right, up, down), change position and lighting a bit.")
     print("Tip: also record the headset around your neck / on the desk as 'none'.")
     print("Aim for ~60 samples per state. Keys: " +
-          ", ".join(f"{i + 1}={l}" for i, l in enumerate(labels)) + ", s=save, r=clear all, q=quit\n")
+          ", ".join(f"{i + 1}={l}" for i, l in enumerate(labels)) +
+          ", e=evaluate accuracy, s=save, r=clear all, q=quit\n")
     try:
         while True:
             ok, frame = cap.read()
@@ -415,8 +429,11 @@ def calibrate(cfg, paths):
                 knn.save(SAMPLES_PATH)
                 print(f"Saved: {dict(knn.counts())} -> {SAMPLES_PATH}")
             elif k == ord("r"):
-                knn = KnnClassifier()
+                knn = clf()
                 rec = None
+            elif k == ord("e") and knn.ready:
+                report = evaluate(knn, labels)
+                print(report)
             elif k in (ord("q"), 27):
                 knn.save(SAMPLES_PATH)
                 print(f"Saved: {dict(knn.counts())}")
