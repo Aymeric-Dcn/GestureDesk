@@ -137,3 +137,11 @@ def test_shh_only_with_index_alone(app_run):
     # 🤫 fires when pointing the index at the mouth, but not with an open hand in front of the face
     _, ran, _ = app_run
     assert ran.count("shh") == 1
+
+
+def test_failed_bluetooth_label_is_blocked(app_run):
+    import gesturedesk.app as A
+    app, _, _ = app_run
+    app._audio_failed("headset")
+    assert app.wear.state is None
+    assert app.bt_blocked["headset"] > A.time.monotonic()

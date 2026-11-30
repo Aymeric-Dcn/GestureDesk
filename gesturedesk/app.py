@@ -10,7 +10,7 @@ import mediapipe as mp
 from mediapipe.tasks.python import BaseOptions, vision
 
 from .actions import ActionRunner, Mouse, lock_workstation
-from .audio import AudioSwitcher
+from .audio import AudioSwitcher, decide
 from .filters import OneEuro2D
 from .hand import (HAND_CONNECTIONS, INDEX_TIP, CursorController, GestureEngine, HandFrame,
                    ModeTracker)
@@ -113,15 +113,16 @@ class App:
         if self.audio_on:
             if IS_WIN:
                 from . import audio_win
-                self.audio = AudioSwitcher(audio_win, a, log=log)
+                self.audio = AudioSwitcher(audio_win, a, log=log, on_fail=self._audio_failed)
             else:
                 log("[audio] audio switching is only available on Windows")
             self.embedder = Embedder(paths["embedder"])
             self.knn = KnnClassifier.load(SAMPLES_PATH)
             if not self.knn.ready:
                 log("[audio] not calibrated yet -> run `python -m gesturedesk calibrate`")
-            self.wear = StableState(a["confirm"], a["min_conf"])
+            self.wear = StableState(a["confirm"], min_conf=0.0)  # thresholds are applied by decide()
             self.wear_pred, self.wear_checked = (None, 0.0), 0.0
+            self.bt_blocked = {}  # label -> monotonic time until which it is ignored
 
         p = cfg["presence"]
         self.presence = Presence(p["away_after"]) if p["enabled"] else None
@@ -191,13 +192,22 @@ class App:
         feat = self.embedder.features(head_crops(rgb, box, kps))
         if feat is None:
             return
-        label, conf = self.knn.predict(feat)
+        blocked = {l for l, until in self.bt_blocked.items() if until > t}
+        a = self.cfg["audio"]
+        label, conf = decide(self.knn.scores(feat), a["profiles"], a["min_conf"], blocked)
         self.wear_pred = (label, conf)
         changed = self.wear.update(label, conf, t)
         if changed:
             log(f"[audio] detected: {changed} ({conf:.0%})")
             if self.audio:
                 self.audio.switch(changed)  # background thread (Bluetooth connection can take seconds)
+
+    def _audio_failed(self, label):
+        """Called by the audio thread when e.g. the AirPods did not connect (still in their case)."""
+        retry = float(self.cfg["audio"].get("retry_after", 30))
+        self.bt_blocked[label] = time.monotonic() + retry
+        self.wear.state = None  # re-apply whatever is detected next
+        log(f"[audio] ignoring '{label}' for {retry:.0f} s")
 
     def near_mouth(self, hand, face):
         if hand is None or face is None:
