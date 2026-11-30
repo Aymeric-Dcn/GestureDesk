@@ -8,14 +8,8 @@
 import argparse
 from pathlib import Path
 
-import yaml
-
+from .config import load_config
 from .models import ROOT, ensure_models
-
-
-def load_config(path):
-    with open(path, encoding="utf-8") as f:
-        return yaml.safe_load(f)
 
 
 def main():

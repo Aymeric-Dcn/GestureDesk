@@ -9,7 +9,6 @@ from types import SimpleNamespace as NS
 
 import numpy as np
 import pytest
-import yaml
 
 from test_logic import make_hand
 
@@ -108,8 +107,8 @@ def app_run(monkeypatch, tmp_path):
         clk[0] += 0.033  # ~30 fps
         return clk[0]
 
-    with open(A.ROOT / "config.yaml", encoding="utf-8") as f:
-        cfg = yaml.safe_load(f)
+    from gesturedesk.config import load_config
+    cfg = load_config(A.ROOT / "config.yaml")
     cfg["preview"] = False
     cfg["record"] = str(tmp_path / "session.csv")   # also exercises the recorder
     app = A.App(cfg, {"gesture": "x", "face": "y", "embedder": "z"})

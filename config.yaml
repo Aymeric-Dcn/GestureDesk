@@ -45,42 +45,6 @@ cursor:
   scroll_invert: true  # true: hand up = page goes up (scrolls down), like pushing the page
 
 gestures:
-#   Open_Palm, Closed_Fist, Thumb_Up, Thumb_Down, ILoveYou (thumb + index + pinky)
-# + custom events: swipe_left / swipe_right / swipe_up / swipe_down, shh (index on the lips)
-# (Pointing_Up and Victory are reserved for the cursor and scrolling.)
-
-camera:
-  index: 0            # 0 = default webcam
-  width: 1280         # 720p: an ear is ~2x more pixels than in 480p (AirPods detection)
-  height: 720
-  fps: 30
-  process_width: 640  # hands / face are detected on a copy this wide (faster); ears use the full frame
-
-hand:
-  prefer: Right       # Right / Left / any — the hand in control
-  min_score: 0.6      # minimum confidence for a MediaPipe gesture
-
-cursor:
-  enabled: true
-  # relative: like a touchpad, small hand movements + pointer acceleration (recommended)
-  # absolute: `region` of the webcam image is mapped to the whole screen
-  mode: relative
-  anchor: knuckle     # knuckle (base of the index, steady when clicking) or tip
-  speed: 2.5          # relative: higher = less hand movement needed
-  accel: 1.5          # relative: higher = fast movements go further, slow ones stay precise
-  region: [0.22, 0.15, 0.78, 0.70]   # absolute only (x0, y0, x1, y1, between 0 and 1)
-  smoothing: {min_cutoff: 1.2, beta: 0.015}   # One Euro filter
-  click: pinch        # pinch: touch the thumb and index tips | thumb: lower the thumb against the index
-  trigger: {press: 0.30, release: 0.45}       # click thresholds (see the gauge at the bottom of the preview)
-  # pinch: short = left click (on release) | pinch and move the hand = drag | hold still = right click
-  right_hold: 2.5      # seconds pinched without moving for a right click (0 = never). Natural clicks
-                       # in a recorded session lasted 0.8-1.9 s, hence the long delay.
-  drag_move: 0.25      # hand movement (in hand sizes) that turns a pinch into a drag
-  drag_delay: 0.35     # click: thumb only
-  scroll_gain: 60      # wheel ticks per image height: higher = scrolls faster
-  scroll_invert: true  # true: move the hand up = the page goes up (scrolls down), like pushing the page
-
-gestures:
   swipe_dist: 0.22    # fraction of the image width to travel for a swipe
   cooldown: 0.8
 
