@@ -167,3 +167,12 @@ def test_session_recorded_and_replayable(app_run):
     assert len(frames) > 100 and any(f[1] for f in frames)
     stats = summarize(frames, cursor_kwargs_from_config(app.cfg["cursor"]))
     assert stats["clicks"] >= 1
+
+
+def test_face_box_scaled_back_to_full_frame():
+    import gesturedesk.app as A
+    det = NS(bounding_box=NS(origin_x=100, origin_y=50, width=80, height=90), keypoints=[NS(x=0.5, y=0.5)])
+    f = A.best_face(NS(detections=[det]), scale=2.0)
+    assert (f.bounding_box.origin_x, f.bounding_box.width) == (200, 160)
+    assert f.keypoints[0].x == 0.5                       # keypoints are normalized: unchanged
+    assert A.best_face(NS(detections=[det])) is det

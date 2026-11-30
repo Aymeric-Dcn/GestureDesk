@@ -9,6 +9,7 @@ camera:
   width: 1280         # 720p: an ear is ~2x more pixels than in 480p (AirPods detection)
   height: 720
   fps: 30
+  process_width: 640  # hands / face are detected on a copy this wide (faster); ears use the full frame
 
 hand:
   prefer: Right       # Right / Left / any — the hand in control
@@ -48,6 +49,7 @@ camera:
   width: 1280         # 720p: an ear is ~2x more pixels than in 480p (AirPods detection)
   height: 720
   fps: 30
+  process_width: 640  # hands / face are detected on a copy this wide (faster); ears use the full frame
 
 hand:
   prefer: Right       # Right / Left / any — the hand in control

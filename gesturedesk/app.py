@@ -55,10 +55,19 @@ def make_face_detector(path):
         running_mode=vision.RunningMode.VIDEO, min_detection_confidence=0.5))
 
 
-def best_face(result):
+def best_face(result, scale=1.0):
+    """Biggest face. scale: factor from the processed (downscaled) image to the full frame,
+    because the face box is in pixels of the image it was detected on."""
     if not result or not result.detections:
         return None
-    return max(result.detections, key=lambda d: d.bounding_box.width * d.bounding_box.height)
+    d = max(result.detections, key=lambda d: d.bounding_box.width * d.bounding_box.height)
+    if scale == 1.0:
+        return d
+    from types import SimpleNamespace as NS
+    bb = d.bounding_box
+    return NS(bounding_box=NS(origin_x=bb.origin_x * scale, origin_y=bb.origin_y * scale,
+                              width=bb.width * scale, height=bb.height * scale),
+              keypoints=d.keypoints, categories=getattr(d, "categories", None))
 
 
 class Clock:
@@ -139,6 +148,8 @@ class App:
         self.presence = Presence(p["away_after"]) if p["enabled"] else None
         self.shh_since, self.shh_fired = None, False
         self.fps = 0.0
+        self.perf_cam = self.perf_proc = 0.0
+        self.perf_logged = 0.0
         self.last_hand = None
         self.recorder = None
         if cfg.get("record"):
@@ -278,19 +289,25 @@ class App:
             f"{hk.get('recenter', '<ctrl>+<alt>+c')} = recentre the cursor zone, {hk['quit']} = quit")
         try:
             while not self.quit:
+                r0 = time.perf_counter()
                 ok, frame = cap.read()
+                r1 = time.perf_counter()
                 if not ok:
                     time.sleep(0.05)
                     continue
                 frame = cv2.flip(frame, 1)          # mirror: move right = cursor goes right
                 rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
                 h, w = rgb.shape[:2]
-                img = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
+                # Detection runs on a smaller copy (landmarks are normalized, so nothing
+                # changes for the cursor); the full frame is kept for the ear crops.
+                pw = int(self.cfg["camera"].get("process_width", 640))
+                small = cv2.resize(rgb, (pw, round(h * pw / w)), interpolation=cv2.INTER_AREA) if w > pw else rgb
+                img = mp.Image(image_format=mp.ImageFormat.SRGB, data=small)
                 ts, t = clock.ms(), time.monotonic()
 
                 hand = self.pick_hand(self.rec.recognize_for_video(img, ts), w, h)
-                if n % 2 == 0:
-                    face = best_face(self.face.detect_for_video(img, ts))
+                if n % 3 == 0:
+                    face = best_face(self.face.detect_for_video(img, ts), scale=w / small.shape[1])
                 n += 1
 
                 self.check_foreground(t)
@@ -337,6 +354,13 @@ class App:
                 dt = t - t_prev
                 t_prev = t
                 self.fps = 0.9 * self.fps + 0.1 * (1 / dt if dt > 0 else 0)
+                # where the time goes: waiting for the camera, or our own processing
+                self.perf_cam = 0.9 * self.perf_cam + 0.1 * (r1 - r0) * 1000
+                self.perf_proc = 0.9 * self.perf_proc + 0.1 * (time.perf_counter() - r1) * 1000
+                if t - self.perf_logged > 10:
+                    self.perf_logged = t
+                    log(f"[perf] {self.fps:.0f} fps — camera wait {self.perf_cam:.0f} ms, "
+                        f"processing {self.perf_proc:.0f} ms per frame")
                 if self.preview:
                     self.draw_hud(frame, hand, face, mode)
                     cv2.imshow(WIN_NAME, frame)
@@ -394,7 +418,9 @@ class App:
         state = "ACTIVE" if self.armed else "PAUSED"
         if self.app_disabled:
             state = f"DISABLED ({self.fg})"
-        lines = [f"{state}   mode: {mode}   gesture: {gname}", f"{self.fps:4.1f} fps   app: {self.fg or '-'}"]
+        lines = [f"{state}   mode: {mode}   gesture: {gname}",
+                 f"{self.fps:4.1f} fps (camera {self.perf_cam:.0f} ms, processing {self.perf_proc:.0f} ms)"
+                 f"   app: {self.fg or '-'}"]
         if self.audio_on:
             lab, conf = self.wear_pred
             lines.append(f"audio: {self.wear.state or '?'}   (seen: {lab or '-'} {conf:.0%})")
