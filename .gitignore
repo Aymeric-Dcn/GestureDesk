@@ -4,3 +4,4 @@ models/
 data/
 *.part
 .pytest_cache/
+session*.csv
