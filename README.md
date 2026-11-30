@@ -68,7 +68,12 @@ The MediaPipe models (~15 MB) are downloaded automatically into `models/` on fir
    is recognized. AirPods are small: record samples **with both ears visible**, and add more if it
    hesitates (new samples are added to the existing ones).
 
+   Press `e` to measure the accuracy: it prints how often each state is mistaken for another
+   (cross-validation on your samples). If `none` is often seen as `airpods`, record more of both,
+   turning your head so the ears face the camera.
+
    Calibration only records samples, it never switches the audio: that happens when GestureDesk runs.
+   Samples recorded by an older version are ignored (you'll be asked to record them again).
 
    AirPods vs nothing is the hard case. That's why the AirPods profile has its own low `min_conf`:
    a doubt is enough to try to connect them. If they're closed in their case they won't connect,
@@ -104,7 +109,8 @@ webcam ─► MediaPipe GestureRecognizer ─► 21 hand landmarks + gesture
    │                 ├► CursorController: touchpad-like cursor (acceleration), One Euro filter, pinch with hysteresis
    │                 └► GestureEngine:    held gestures, repeats, swipes → actions.py
    └─► MediaPipe FaceDetector ─► face + ears
-                └► wearables.py: 3 crops (head, left ear, right ear) → MobileNet → k-NN
+                └► wearables.py: 3 crops (head, tight left / right ear) → MobileNet + white pixels
+                     → best features (Fisher) → softmax regression
                      → stable for 2.5 s → audio.py (background thread)
                           ├► audio_win.py: Bluetooth connect if needed (KSPROPSETID_BtAudio)
                           └► audio_win.py: default output / mic (IPolicyConfig)
@@ -119,8 +125,12 @@ Some design choices:
   the index, which barely moves when pinching, and is frozen during the click anyway.
 - **3D distances**: when you point at the screen (so at the webcam), the finger looks very short in
   2D; with MediaPipe's `z` depth it is still seen as extended.
-- **Headset detection learned on you**: no public model recognizes "AirPods in an ear", but a k-NN on
-  MobileNet embeddings of your own ears works well with a few dozen samples.
+- **Headset detection learned on you**: no public model recognizes "AirPods in an ear", so it learns
+  from a few dozen samples of your own head. The first version used k-NN on whole embeddings: the
+  headset was easy, but with nothing on, AirPods scored 40-70 %, because hair, lighting and
+  background weighed as much as the few pixels of an AirPod. Now the ear crops are tighter, a
+  white-pixel ratio is added, and a linear classifier keeps only the features that actually
+  separate the states (picked by cross-validation).
 
 ## Tests
 
