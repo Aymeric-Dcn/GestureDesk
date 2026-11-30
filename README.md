@@ -22,7 +22,8 @@ audio output that switches by itself when you put on your headset or your AirPod
 | 🤟 held 1 s | **enables / pauses all control** |
 
 Also:
-- **Automatic audio**: headset on → output (and mic) on the headset; AirPods → AirPods; nothing → speakers.
+- **Automatic audio**: headset on → output (and mic) on the headset; AirPods → **connects them over
+  Bluetooth** and plays on them (and releases them when you take them off); nothing → speakers.
 - **Per-app profiles**: gestures automatically disabled in Assetto Corsa / ACC (automatic audio keeps
   working), different actions in VLC, etc.
 - **Auto-lock** (optional) when you leave your desk.
@@ -47,8 +48,16 @@ The MediaPipe models (~15 MB) are downloaded automatically into `models/` on fir
    ```bat
    python -m gesturedesk devices
    ```
+   Paired Bluetooth devices that are not connected (AirPods) are listed separately as "disconnected":
+   they can still be used, GestureDesk connects them itself (`bluetooth: true` in the profile).
+   Check that it works on its own with:
+   ```bat
+   python -m gesturedesk bt connect AirPods
+   python -m gesturedesk bt disconnect AirPods
+   ```
    AirPods often show up twice (stereo "Headphones" and "Headset … Hands-Free"): the `exclude`
-   list skips the hands-free one, which sounds terrible.
+   list skips the hands-free one, which sounds terrible. Profile names must be specific enough:
+   the first match wins.
 
 2. **Calibrate headset / AirPods / nothing** (≈ 2 min):
    ```bat
@@ -84,7 +93,9 @@ webcam ─► MediaPipe GestureRecognizer ─► 21 hand landmarks + gesture
    │                 └► GestureEngine:    held gestures, repeats, swipes → actions.py
    └─► MediaPipe FaceDetector ─► face + ears
                 └► wearables.py: 3 crops (head, left ear, right ear) → MobileNet → k-NN
-                     → stable for 2.5 s → audio_win.py (IPolicyConfig) switches the Windows output
+                     → stable for 2.5 s → audio.py (background thread)
+                          ├► audio_win.py: Bluetooth connect if needed (KSPROPSETID_BtAudio)
+                          └► audio_win.py: default output / mic (IPolicyConfig)
 ```
 
 Some design choices:
@@ -103,8 +114,9 @@ pip install pytest
 python -m pytest tests
 ```
 
-`tests/test_logic.py` covers the gesture logic; `tests/test_smoke.py` runs the whole main loop with a
-fake webcam, fake models and simulated time.
+`tests/test_logic.py` covers the gesture logic; `tests/test_audio.py` the audio switching (with a fake
+Windows backend); `tests/test_smoke.py` runs the whole main loop with a fake webcam, fake models and
+simulated time.
 
 ## Known limitations
 
@@ -112,3 +124,5 @@ fake webcam, fake models and simulated time.
 - Cursor on the primary screen only.
 - Needs decent lighting; with backlight, hand detection drops a lot.
 - AirPods are only seen if the ear is visible (long hair, hood… → add samples).
+- If the AirPods are currently connected to your phone, Windows may fail to take them over; take
+  them out of the case again or pause the phone's audio.
