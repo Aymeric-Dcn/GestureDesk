@@ -65,13 +65,16 @@ audio:
   confirm: 2.5            # the state must be stable this long before switching
   min_conf: 0.6
   exclude: ["Hands-Free", "Mains libres"]   # skips the terrible Bluetooth hands-free profile of AirPods
-  # calibration label -> devices (part of the name shown by Windows,
-  # see `python -m gesturedesk devices`). input is optional.
-  # The names below are for a French Windows ("Haut-parleurs" = Speakers, "Casque" = Headphones).
+  release_bluetooth: true # disconnect the AirPods when you take them off (they go back to the phone)
+  connect_timeout: 10     # seconds to wait for a Bluetooth device to come up
+  # calibration label -> devices: part of the name shown by `python -m gesturedesk devices`
+  # (first match wins, so make it specific: "Haut-parleurs" alone would also match the Kraken).
+  # bluetooth: true -> the output gets connected automatically if it isn't already.
   profiles:
-    none:    {output: "Haut-parleurs"}
-    headset: {output: "Casque", input: "Casque"}
-    airpods: {output: "AirPods"}
+    none:    {output: "Haut-parleurs (Realtek", input: "UGREEN"}
+    headset: {output: "Kraken", input: "Kraken"}
+    # mic stays on the webcam: using the AirPods mic forces the hands-free profile (mono, low quality)
+    airpods: {output: "AirPods", input: "UGREEN", bluetooth: true}
 
 presence:
   enabled: false          # locks the PC when you leave
