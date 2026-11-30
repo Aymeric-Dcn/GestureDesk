@@ -10,6 +10,7 @@ import mediapipe as mp
 from mediapipe.tasks.python import BaseOptions, vision
 
 from .actions import ActionRunner, Mouse, lock_workstation
+from .audio import AudioSwitcher
 from .filters import OneEuro2D
 from .hand import (HAND_CONNECTIONS, INDEX_TIP, CursorController, GestureEngine, HandFrame,
                    ModeTracker)
@@ -112,7 +113,7 @@ class App:
         if self.audio_on:
             if IS_WIN:
                 from . import audio_win
-                self.audio = audio_win
+                self.audio = AudioSwitcher(audio_win, a, log=log)
             else:
                 log("[audio] audio switching is only available on Windows")
             self.embedder = Embedder(paths["embedder"])
@@ -195,12 +196,8 @@ class App:
         changed = self.wear.update(label, conf, t)
         if changed:
             log(f"[audio] detected: {changed} ({conf:.0%})")
-            prof = self.cfg["audio"]["profiles"].get(changed)
-            if prof and self.audio:
-                try:
-                    self.audio.apply_profile(prof, self.cfg["audio"]["exclude"], log=log)
-                except Exception as e:
-                    log(f"[audio] error: {e}")
+            if self.audio:
+                self.audio.switch(changed)  # background thread (Bluetooth connection can take seconds)
 
     def near_mouth(self, hand, face):
         if hand is None or face is None:
