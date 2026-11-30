@@ -6,8 +6,10 @@
 
 camera:
   index: 0            # 0 = default webcam
-  width: 1280         # 720p: an ear is ~2x more pixels than in 480p (AirPods detection)
-  height: 720
+  # camtest on the UGREEN webcam: 640x480 = 28.6 fps, 1280x720 = 8.8 fps (with or without MJPG).
+  # 9 fps made the cursor unusable, so 480p even though the ears get fewer pixels.
+  width: 640
+  height: 480
   fps: 30
   process_width: 640  # hands / face are detected on a copy this wide (faster); ears use the full frame
 
